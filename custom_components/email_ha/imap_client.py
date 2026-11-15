@@ -1,5 +1,4 @@
-"""Async IMAP client with XOAUTH2 authentication."""
-from __future__ import annotations
+"""Async IMAP client for Gmail, signed in with XOAUTH2."""
 
 import asyncio
 import base64
@@ -17,7 +16,6 @@ import aioimaplib
 from aioimaplib.aioimaplib import STOP_WAIT_SERVER_PUSH
 
 _LOGGER = logging.getLogger(__name__)
-
 
 
 def _decode_header_value(value: str | None) -> str:
@@ -38,9 +36,8 @@ def _get_text_body(msg: Message, max_length: int | None = 500) -> str:
     """Extract plain-text body from an email message. Pass max_length=None for full text."""
     if msg.is_multipart():
         for part in msg.walk():
-            if (
-                part.get_content_type() == "text/plain"
-                and not part.get("Content-Disposition")
+            if part.get_content_type() == "text/plain" and not part.get(
+                "Content-Disposition"
             ):
                 try:
                     payload = part.get_payload(decode=True)
@@ -49,7 +46,11 @@ def _get_text_body(msg: Message, max_length: int | None = 500) -> str:
                         text = payload.decode(charset, errors="replace")
                         return text if max_length is None else text[:max_length]
                 except (LookupError, binascii.Error) as err:
-                    _LOGGER.debug("Failed to decode multipart text body: %s: %s", type(err).__name__, err)
+                    _LOGGER.debug(
+                        "Failed to decode multipart text body: %s: %s",
+                        type(err).__name__,
+                        err,
+                    )
     else:
         try:
             payload = msg.get_payload(decode=True)
@@ -66,9 +67,8 @@ def _get_html_body(msg: Message) -> str:
     """Extract HTML body from an email message."""
     if msg.is_multipart():
         for part in msg.walk():
-            if (
-                part.get_content_type() == "text/html"
-                and not part.get("Content-Disposition")
+            if part.get_content_type() == "text/html" and not part.get(
+                "Content-Disposition"
             ):
                 try:
                     payload = part.get_payload(decode=True)
@@ -76,7 +76,9 @@ def _get_html_body(msg: Message) -> str:
                         charset = part.get_content_charset() or "utf-8"
                         return payload.decode(charset, errors="replace")
                 except (LookupError, binascii.Error) as err:
-                    _LOGGER.debug("Failed to decode HTML body: %s: %s", type(err).__name__, err)
+                    _LOGGER.debug(
+                        "Failed to decode HTML body: %s: %s", type(err).__name__, err
+                    )
     return ""
 
 
@@ -92,16 +94,20 @@ def _get_attachments(msg: Message) -> list[dict[str, Any]]:
         try:
             payload = part.get_payload(decode=True)
         except (LookupError, binascii.Error) as err:
-            _LOGGER.debug("Failed to decode attachment payload: %s: %s", type(err).__name__, err)
+            _LOGGER.debug(
+                "Failed to decode attachment payload: %s: %s", type(err).__name__, err
+            )
             continue
         if not isinstance(payload, bytes):
             continue
-        attachments.append({
-            "filename": _decode_header_value(part.get_filename() or "attachment"),
-            "content_type": part.get_content_type(),
-            "size": len(payload),
-            "data": base64.b64encode(payload).decode("ascii"),
-        })
+        attachments.append(
+            {
+                "filename": _decode_header_value(part.get_filename() or "attachment"),
+                "content_type": part.get_content_type(),
+                "size": len(payload),
+                "data": base64.b64encode(payload).decode("ascii"),
+            }
+        )
     return attachments
 
 
@@ -119,7 +125,7 @@ def parse_email_bytes(
     if date_str:
         try:
             date_iso = parsedate_to_datetime(date_str).isoformat()
-        except (TypeError, ValueError, IndexError):
+        except TypeError, ValueError, IndexError:
             date_iso = date_str
 
     sender_name, sender_email = parseaddr(_decode_header_value(msg.get("From", "")))
@@ -165,6 +171,7 @@ class ImapClient:
     """Async IMAP client that authenticates via XOAUTH2."""
 
     def __init__(self, host: str, port: int = 993) -> None:
+        """Remember where to connect; nothing opens until connect()."""
         self._host = host
         self._port = port
         self._client: aioimaplib.IMAP4_SSL | None = None
@@ -185,9 +192,7 @@ class ImapClient:
         response = await client.xoauth2(user, cast(bytes, access_token))
         if response.result != "OK":
             await client.logout()
-            raise ImapAuthError(
-                f"XOAUTH2 authentication failed: {response.lines}"
-            )
+            raise ImapAuthError(f"XOAUTH2 authentication failed: {response.lines}")
 
         self._client = client
 
@@ -253,9 +258,7 @@ class ImapClient:
 
         exam_resp = await self._client.select(folder)
         if exam_resp.result != "OK":
-            raise ImapClientError(
-                f"Cannot open folder '{folder}': {exam_resp.lines}"
-            )
+            raise ImapClientError(f"Cannot open folder '{folder}': {exam_resp.lines}")
 
         response = await self._client.uid_search(*criteria.split(), charset=None)
         if response.result != "OK":
@@ -272,7 +275,7 @@ class ImapClient:
         if not uids:
             return []
 
-        # UIDs are in ascending order – take the most recent N
+        # UIDs are in ascending order, so take the most recent N
         recent = uids[-max_results:]
 
         emails: list[dict[str, Any]] = []
@@ -301,7 +304,9 @@ class ImapClient:
                 return None
             return parse_email_bytes(raw, uid, include_full_body, include_attachments)
         except (OSError, aioimaplib.AioImapException) as err:
-            _LOGGER.debug("Failed to fetch UID %s: %s: %s", uid, type(err).__name__, err)
+            _LOGGER.debug(
+                "Failed to fetch UID %s: %s: %s", uid, type(err).__name__, err
+            )
             return None
 
     async def idle_wait(self, timeout: float) -> list[bytes] | None:
@@ -311,7 +316,7 @@ class ImapClient:
         idle = await self._client.idle_start(timeout=timeout)
         try:
             push = cast(list[bytes], await self._client.wait_server_push())
-        except asyncio.TimeoutError:
+        except TimeoutError:
             return None
         else:
             if push is STOP_WAIT_SERVER_PUSH or not push:
@@ -321,6 +326,8 @@ class ImapClient:
             self._client.idle_done()
             if not idle.done():
                 idle.cancel()
-            with contextlib.suppress(asyncio.CancelledError, aioimaplib.AioImapException):
+            with contextlib.suppress(
+                asyncio.CancelledError, aioimaplib.AioImapException
+            ):
                 async with asyncio.timeout(10):
                     await idle

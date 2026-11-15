@@ -1,58 +1,118 @@
 {
   "config": {
+    "abort": {
+      "already_configured": "This Gmail address is already configured."
+    },
     "step": {
-      "user": {
-        "title": "Set up Gmail IMAP",
-        "description": "Enter your Gmail address. You will be redirected to Google to authorise access.\n\nBefore continuing, ensure IMAP is enabled in your Gmail settings and you have configured an OAuth2 application with the Gmail IMAP scope.",
-        "data": {
-          "email": "Gmail address"
-        }
-      },
       "auth": {
-        "title": "Authorise with Google",
-        "description": "Click the link below to grant Home Assistant access to your Gmail via IMAP."
-      },
-      "settings": {
-        "title": "Mailbox settings",
-        "description": "Choose which folder to monitor and how often to poll.",
-        "data": {
-          "folder": "IMAP folder",
-          "scan_interval": "Poll interval (seconds)"
-        }
+        "description": "Follow the link to let Home Assistant read your Gmail over IMAP.",
+        "title": "Sign in with Google"
       },
       "reauth_confirm": {
-        "title": "Re-authenticate with Google",
-        "description": "Your Gmail authorisation has expired or been revoked. Click Submit to re-authenticate with Google."
-      }
-    },
-    "abort": {
-      "already_configured": "This Gmail address is already configured.",
-      "reauth_successful": "Re-authentication was successful.",
-      "missing_credentials": "No application credentials found. Add them under Settings → Devices & Services → ⋮ → Application Credentials.",
-      "oauth_error": "An OAuth2 error occurred. Check that your OAuth2 client ID and secret are correct under Settings → Devices & Services → ⋮ → Application Credentials.",
-      "oauth_unauthorized": "Google rejected the authorisation. Ensure your OAuth2 app has the Gmail IMAP scope and your account is added as a test user.",
-      "oauth_failed": "Could not obtain an OAuth2 token. Try removing and re-adding the application credentials, then set up again."
-    }
-  },
-  "options": {
-    "step": {
-      "init": {
-        "title": "Gmail IMAP options",
+        "description": "Google refused the stored sign-in for this account. Submit to sign in again.",
+        "title": "Sign in with Google again"
+      },
+      "settings": {
         "data": {
-          "folder": "IMAP folder",
-          "scan_interval": "Poll interval (seconds)"
-        }
+          "folder": "Folder"
+        },
+        "data_description": {
+          "folder": "The IMAP folder the sensors watch, such as INBOX or [Gmail]/Sent Mail."
+        },
+        "description": "Choose which folder to watch.",
+        "title": "Mailbox settings"
+      },
+      "user": {
+        "data": {
+          "email": "Gmail address"
+        },
+        "data_description": {
+          "email": "The Google account to sign in with. IMAP must be turned on in its Gmail settings."
+        },
+        "description": "Enter your Gmail address. You will be sent to Google to sign in.",
+        "title": "Set up Gmail"
       }
     }
   },
   "entity": {
     "sensor": {
-      "unread_count": {
-        "name": "Unread count"
+      "folders": {
+        "name": "Folders"
       },
       "last_email": {
         "name": "Last email"
+      },
+      "total_count": {
+        "name": "Total count"
+      },
+      "unread_count": {
+        "name": "Unread count"
       }
+    }
+  },
+  "exceptions": {
+    "account_not_loaded": {
+      "message": "No loaded Email HA account has the entry ID {entry_id}."
+    },
+    "account_required": {
+      "message": "More than one account is configured, or none is loaded: choose an account."
+    },
+    "auth_failed": {
+      "message": "Gmail refused the stored sign-in. Sign in again from the integration page."
+    },
+    "imap_auth_failed": {
+      "message": "Gmail refused the stored sign-in over IMAP."
+    },
+    "imap_error": {
+      "message": "Could not read the mailbox over IMAP: {error}"
+    },
+    "query_failed": {
+      "message": "The IMAP search failed: {error}"
+    }
+  },
+  "options": {
+    "step": {
+      "init": {
+        "data": {
+          "folder": "Folder"
+        },
+        "data_description": {
+          "folder": "The IMAP folder the sensors watch, such as INBOX or [Gmail]/Sent Mail."
+        },
+        "title": "Gmail options"
+      }
+    }
+  },
+  "services": {
+    "query_emails": {
+      "description": "Searches an IMAP folder with IMAP search criteria and returns the matching emails as the action's response.",
+      "fields": {
+        "config_entry_id": {
+          "description": "The account to search. Needed only when more than one is configured.",
+          "name": "Account"
+        },
+        "folder": {
+          "description": "The IMAP folder to search, such as INBOX, [Gmail]/Sent Mail or [Gmail]/Spam.",
+          "name": "Folder"
+        },
+        "include_attachments": {
+          "description": "Return each attachment base64-encoded, with its filename, content type and size. Responses can be large.",
+          "name": "Include attachments"
+        },
+        "include_full_body": {
+          "description": "Return the whole plain-text and HTML body of each email.",
+          "name": "Include full body"
+        },
+        "max_results": {
+          "description": "The most emails to return, newest first.",
+          "name": "Maximum results"
+        },
+        "search_criteria": {
+          "description": "An IMAP search string, such as ALL, UNSEEN, FROM user@example.com or SINCE 01-Jan-2026.",
+          "name": "Search criteria"
+        }
+      },
+      "name": "Query emails"
     }
   }
 }

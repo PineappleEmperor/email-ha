@@ -1,0 +1,23 @@
+{
+  "entity": {
+    "sensor": {
+      "folders": {
+        "default": "mdi:folder-multiple-outline"
+      },
+      "last_email": {
+        "default": "mdi:email"
+      },
+      "total_count": {
+        "default": "mdi:email-multiple-outline"
+      },
+      "unread_count": {
+        "default": "mdi:email-outline"
+      }
+    }
+  },
+  "services": {
+    "query_emails": {
+      "service": "mdi:email-search-outline"
+    }
+  }
+}
