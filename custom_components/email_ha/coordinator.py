@@ -11,7 +11,11 @@ import aioimaplib
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.const import CONF_EMAIL
 from homeassistant.core import HomeAssistant
-from homeassistant.exceptions import ConfigEntryAuthFailed
+from homeassistant.exceptions import (
+    ConfigEntryAuthFailed,
+    OAuth2TokenRequestBaseError,
+    OAuth2TokenRequestReauthError,
+)
 from homeassistant.helpers.config_entry_oauth2_flow import OAuth2Session
 from homeassistant.helpers.update_coordinator import DataUpdateCoordinator, UpdateFailed
 
@@ -166,10 +170,16 @@ class EmailDataUpdateCoordinator(DataUpdateCoordinator[EmailData]):
         while True:
             try:
                 await self._async_run_idle_session()
+            except ImapAuthError, OAuth2TokenRequestReauthError:
+                # A refused refresh token has already started reauth in the session;
+                # starting it again for the same entry is a no-op.
+                self.config_entry.async_start_reauth(self.hass)
+                return
             except (
                 OSError,
                 aioimaplib.AioImapException,
                 ImapClientError,
+                OAuth2TokenRequestBaseError,
             ) as err:
                 delay = IDLE_RECONNECT_DELAYS[
                     min(attempt, len(IDLE_RECONNECT_DELAYS) - 1)
