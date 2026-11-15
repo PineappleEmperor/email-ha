@@ -2,17 +2,16 @@
 
 from typing import Any
 
-import pytest
-
 from homeassistant.config_entries import SOURCE_USER, ConfigEntryState
 from homeassistant.core import HomeAssistant
 from homeassistant.data_entry_flow import FlowResultType
 from homeassistant.helpers import config_entry_oauth2_flow, entity_registry as er
-
-from custom_components.email_ha.const import DOMAIN
+import pytest
 from pytest_homeassistant.common import MockConfigEntry
 from pytest_homeassistant.test_util.aiohttp import AiohttpClientMocker
 from pytest_homeassistant.typing import ClientSessionGenerator
+
+from custom_components.email_ha.const import DOMAIN
 
 from .conftest import CLIENT_ID, EMAIL, TOKEN_URL, FakeMailbox
 
@@ -50,26 +49,31 @@ async def _complete_oauth(
     return await hass.config_entries.flow.async_configure(result["flow_id"])
 
 
-@pytest.mark.usefixtures("current_request_with_host", "credentials")
+@pytest.mark.usefixtures("current_request_with_host", "credentials", "mailbox")
 async def test_full_flow(
     hass: HomeAssistant,
-    mailbox: FakeMailbox,
     hass_client_no_auth: ClientSessionGenerator,
     aioclient_mock: AiohttpClientMocker,
 ) -> None:
     """The user enters an address, signs in, picks a folder and gets an entry."""
-    result = await hass.config_entries.flow.async_init(DOMAIN, context={"source": SOURCE_USER})
+    result = await hass.config_entries.flow.async_init(
+        DOMAIN, context={"source": SOURCE_USER}
+    )
     assert result["type"] is FlowResultType.FORM
     assert result["step_id"] == "user"
 
     result = await hass.config_entries.flow.async_configure(
         result["flow_id"], {"email": " User@Example.com "}
     )
-    result = await _complete_oauth(hass, result, hass_client_no_auth, aioclient_mock, "new-access")
+    result = await _complete_oauth(
+        hass, result, hass_client_no_auth, aioclient_mock, "new-access"
+    )
     assert result["type"] is FlowResultType.FORM
     assert result["step_id"] == "settings"
 
-    result = await hass.config_entries.flow.async_configure(result["flow_id"], {"folder": "INBOX"})
+    result = await hass.config_entries.flow.async_configure(
+        result["flow_id"], {"folder": "INBOX"}
+    )
     await hass.async_block_till_done()
 
     assert result["type"] is FlowResultType.CREATE_ENTRY
@@ -85,17 +89,25 @@ async def test_full_flow(
 @pytest.mark.usefixtures("current_request_with_host")
 async def test_missing_credentials(hass: HomeAssistant) -> None:
     """Without application credentials the flow stops with core's own reason."""
-    result = await hass.config_entries.flow.async_init(DOMAIN, context={"source": SOURCE_USER})
+    result = await hass.config_entries.flow.async_init(
+        DOMAIN, context={"source": SOURCE_USER}
+    )
     assert result["type"] is FlowResultType.ABORT
     assert result["reason"] == "missing_credentials"
 
 
 @pytest.mark.usefixtures("current_request_with_host", "credentials")
-async def test_already_configured(hass: HomeAssistant, config_entry: MockConfigEntry) -> None:
+async def test_already_configured(
+    hass: HomeAssistant, config_entry: MockConfigEntry
+) -> None:
     """The same address cannot be added twice."""
     config_entry.add_to_hass(hass)
-    result = await hass.config_entries.flow.async_init(DOMAIN, context={"source": SOURCE_USER})
-    result = await hass.config_entries.flow.async_configure(result["flow_id"], {"email": EMAIL})
+    result = await hass.config_entries.flow.async_init(
+        DOMAIN, context={"source": SOURCE_USER}
+    )
+    result = await hass.config_entries.flow.async_configure(
+        result["flow_id"], {"email": EMAIL}
+    )
     assert result["type"] is FlowResultType.ABORT
     assert result["reason"] == "already_configured"
 
@@ -125,13 +137,16 @@ async def test_reauth_reloads_with_new_token(
 
     assert result["type"] is FlowResultType.ABORT
     assert result["reason"] == "reauth_successful"
+    assert config_entry.unique_id == EMAIL
     assert config_entry.data["token"]["access_token"] == "fresh-access"
     assert config_entry.state is ConfigEntryState.LOADED
     assert mailbox.logins[-1] == (EMAIL, "fresh-access")
 
 
 async def test_options_change_folder(
-    hass: HomeAssistant, init_integration: MockConfigEntry, entity_registry: er.EntityRegistry
+    hass: HomeAssistant,
+    init_integration: MockConfigEntry,
+    entity_registry: er.EntityRegistry,
 ) -> None:
     """Choosing another folder in the options takes effect."""
     result = await hass.config_entries.options.async_init(init_integration.entry_id)

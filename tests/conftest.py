@@ -9,19 +9,19 @@ from typing import Any
 from unittest.mock import patch
 
 from aioimaplib import Response
-import pytest
-
 from homeassistant.components.application_credentials import (
     ClientCredential,
     async_import_client_credential,
 )
+from homeassistant.const import CONF_EMAIL
 from homeassistant.core import HomeAssistant
 from homeassistant.setup import async_setup_component
+import pytest
+from pytest_homeassistant.common import MockConfigEntry
 
 # Without this import, setup fails with "Integration not found".
 import custom_components  # noqa: F401
-from custom_components.email_ha.const import CONF_EMAIL, CONF_FOLDER, DOMAIN
-from pytest_homeassistant.common import MockConfigEntry
+from custom_components.email_ha.const import CONF_FOLDER, DOMAIN
 
 CLIENT_ID = "client-id"
 CLIENT_SECRET = "client-secret"
@@ -56,6 +56,7 @@ class FakeMailbox:
     logins: list[tuple[str, str]] = field(default_factory=list)
     push: asyncio.Event = field(default_factory=asyncio.Event)
     fail_connect: Exception | None = None
+    fail_push: Exception | None = None
 
 
 class FakeImap:
@@ -87,7 +88,9 @@ class FakeImap:
 
     async def list(self, reference: str, pattern: Any) -> Response:
         """List the folders."""
-        lines = [f'(\\HasNoChildren) "/" "{name}"'.encode() for name in self.mailbox.folders]
+        lines = [
+            f'(\\HasNoChildren) "/" "{name}"'.encode() for name in self.mailbox.folders
+        ]
         lines.insert(0, b'(\\HasChildren \\Noselect) "/" "[Gmail]"')
         return Response("OK", [*lines, b"LIST completed"])
 
@@ -95,7 +98,9 @@ class FakeImap:
         """Report the counts."""
         total = len(self.mailbox.messages)
         unseen = self.mailbox.unseen
-        return Response("OK", [f'"{folder}" (MESSAGES {total} UNSEEN {unseen})'.encode()])
+        return Response(
+            "OK", [f'"{folder}" (MESSAGES {total} UNSEEN {unseen})'.encode()]
+        )
 
     async def select(self, folder: str) -> Response:
         """Open a folder."""
@@ -110,7 +115,9 @@ class FakeImap:
     async def uid(self, command: str, uid: str, parts: str) -> Response:
         """Fetch one message."""
         raw = self.mailbox.messages[uid]
-        return Response("OK", [f"1 FETCH (UID {uid} BODY[] {{{len(raw)}}}".encode(), raw, b")"])
+        return Response(
+            "OK", [f"1 FETCH (UID {uid} BODY[] {{{len(raw)}}}".encode(), raw, b")"]
+        )
 
     async def idle_start(self, timeout: float) -> asyncio.Future[None]:
         """Start IDLE."""
@@ -122,6 +129,9 @@ class FakeImap:
         """Block until a test pushes."""
         await self.mailbox.push.wait()
         self.mailbox.push.clear()
+        if (error := self.mailbox.fail_push) is not None:
+            self.mailbox.fail_push = None
+            raise error
         return [b"* 4 EXISTS"]
 
     def idle_done(self) -> None:
@@ -144,7 +154,9 @@ def mailbox() -> Generator[FakeMailbox]:
         yield box
 
 
-def make_token(expires_in: float = 3600, access_token: str = "access-1") -> dict[str, Any]:
+def make_token(
+    expires_in: float = 3600, access_token: str = "access-1"
+) -> dict[str, Any]:
     """Build a stored OAuth2 token."""
     return {
         "access_token": access_token,
