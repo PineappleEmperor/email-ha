@@ -97,34 +97,23 @@ class EmailDataUpdateCoordinator(DataUpdateCoordinator[EmailData]):
 
     async def _async_ensure_fresh_token(self) -> str:
         """Proactively refresh OAuth token and return the access token string."""
-        try:
-            token: dict[str, Any] = self.oauth_session.token
-            expires_in = token.get("expires_at", 0) - time.time()
-            _LOGGER.debug("Token expires in %.0fs for %s", expires_in, self._email)
-            if expires_in < 600 and self.config_entry is not None:
-                _LOGGER.debug(
-                    "Proactively refreshing token for %s (%.0fs remaining)",
-                    self._email,
-                    expires_in,
-                )
-                self.hass.config_entries.async_update_entry(
-                    self.config_entry,
-                    data={
-                        **self.config_entry.data,
-                        "token": {**token, "expires_at": time.time() - 1},
-                    },
-                )
-            await self.oauth_session.async_ensure_token_valid()
-        except Exception as err:
-            _LOGGER.warning(
-                "Token refresh failed for %s: %s: %s",
+        token: dict[str, Any] = self.oauth_session.token
+        expires_in = token.get("expires_at", 0) - time.time()
+        _LOGGER.debug("Token expires in %.0fs for %s", expires_in, self._email)
+        if expires_in < 600 and self.config_entry is not None:
+            _LOGGER.debug(
+                "Proactively refreshing token for %s (%.0fs remaining)",
                 self._email,
-                type(err).__name__,
-                err,
+                expires_in,
             )
-            raise ConfigEntryAuthFailed(
-                f"Token refresh failed for {self._email}: {type(err).__name__}: {err}"
-            ) from err
+            self.hass.config_entries.async_update_entry(
+                self.config_entry,
+                data={
+                    **self.config_entry.data,
+                    "token": {**token, "expires_at": time.time() - 1},
+                },
+            )
+        await self.oauth_session.async_ensure_token_valid()
         raw = self.oauth_session.token["access_token"]
         return raw.decode() if isinstance(raw, bytes) else str(raw)
 
