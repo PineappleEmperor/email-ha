@@ -8,26 +8,5 @@ permissions:
   contents: write
 
 jobs:
-  build:
-    name: Create Release Asset
-    runs-on: ubuntu-latest
-    steps:
-      - name: Checkout code
-        uses: actions/checkout@v5
-
-      - name: Create ZIP file
-        run: |
-          cd custom_components/email_ha
-          zip -r ../../email_ha.zip .
-          cd ../..
-          ls -la email_ha.zip
-
-      - name: Upload Release Asset
-        uses: actions/upload-release-asset@v1
-        env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        with:
-          upload_url: ${{ github.event.release.upload_url }}
-          asset_path: ./email_ha.zip
-          asset_name: email_ha.zip
-          asset_content_type: application/zip
+  release:
+    uses: PineappleEmperor/ha-integration-ci/.github/workflows/release.yml@8e83b8f4f247d7ea45540ecc8e10a9eb32ed4e74 # v5.0.0
