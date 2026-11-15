@@ -1,0 +1,88 @@
+rules:
+  # Bronze
+  action-setup: done
+  appropriate-polling: done
+  brands: done
+  common-modules: done
+  config-flow-test-coverage: done
+  config-flow: done
+  dependency-transparency: done
+  docs-actions: done
+  docs-high-level-description: done
+  docs-installation-instructions: done
+  docs-removal-instructions: done
+  docs-triggers:
+    status: exempt
+    comment: The integration provides no trigger platform; its event is documented under docs-actions.
+  docs-conditions:
+    status: exempt
+    comment: The integration provides no condition platform.
+  entity-event-setup:
+    status: exempt
+    comment: Entities subscribe to nothing but their coordinator.
+  entity-unique-id: done
+  has-entity-name: done
+  runtime-data: done
+  test-before-configure:
+    status: todo
+    comment: The flow does not sign in to IMAP before creating the entry.
+  test-before-setup: done
+  unique-config-entry: done
+
+  # Silver
+  config-entry-unloading: done
+  log-when-unavailable: done
+  entity-unavailable: done
+  action-exceptions: done
+  reauthentication-flow: done
+  parallel-updates: done
+  test-coverage:
+    status: todo
+    comment: imap_client.py's error paths are not all covered.
+  integration-owner: done
+  docs-installation-parameters: done
+  docs-configuration-parameters: done
+
+  # Gold
+  entity-translations: done
+  entity-device-class:
+    status: exempt
+    comment: Message and folder counts and a subject have no sensor device class.
+  devices: done
+  entity-category: todo
+  entity-disabled-by-default: todo
+  discovery:
+    status: exempt
+    comment: A cloud mailbox has nothing to discover on the network.
+  stale-devices:
+    status: exempt
+    comment: One device per config entry, removed with it.
+  diagnostics: done
+  exception-translations: done
+  icon-translations: done
+  reconfiguration-flow: todo
+  dynamic-devices:
+    status: exempt
+    comment: One device per config entry.
+  discovery-update-info:
+    status: exempt
+    comment: The integration has no discovery.
+  repair-issues:
+    status: exempt
+    comment: The only user action needed, signing in again, is the reauth flow.
+  docs-use-cases: todo
+  docs-supported-devices:
+    status: exempt
+    comment: A Gmail account is a service, not a device.
+  docs-supported-functions: done
+  docs-data-update: done
+  docs-known-limitations: todo
+  docs-troubleshooting: todo
+  docs-examples: done
+
+  # Platinum
+  async-dependency: done
+  inject-websession:
+    status: exempt
+    comment: The mailbox is reached over IMAP; the only HTTP is Home Assistant's own OAuth2 token refresh.
+  strict-typing: done
