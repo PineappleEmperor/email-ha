@@ -28,12 +28,15 @@ from .coordinator import EmailConfigEntry, EmailData, EmailDataUpdateCoordinator
 
 PARALLEL_UPDATES = 0
 
+# Home Assistant refuses a state longer than this.
+MAX_STATE_LENGTH = 255
+
 
 def _last_subject(data: EmailData) -> str | None:
-    """Return the newest message's subject."""
+    """Return the newest message's subject, cut to the longest state allowed."""
     if (latest := data.latest_email) is None:
         return None
-    return latest.get(ATTR_SUBJECT) or "(no subject)"
+    return (latest.get(ATTR_SUBJECT) or "(no subject)")[:MAX_STATE_LENGTH]
 
 
 def _last_attributes(data: EmailData, folder: str) -> dict[str, Any]:
