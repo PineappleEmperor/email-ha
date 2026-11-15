@@ -97,9 +97,13 @@ response_variable: result
 ```
 
 `result.emails` is a list, newest first, of `uid`, `subject`, `sender_name`,
-`sender_email` and `date`, plus `body_text` and `body_html` with `include_full_body`,
-and `attachments` with `include_attachments`. With more than one account, pass
-`config_entry_id` to choose one.
+`sender_email` and `date`, and `attachments` with `include_attachments`. With more than
+one account, pass `config_entry_id` to choose one.
+
+With `include_full_body` each email also carries `body_text`, `body_html` and
+`body_text_derived_from_html`. When the email has no `text/plain` part, `body_text` is a
+tag-stripped approximation of the HTML and `body_text_derived_from_html` is `true`: treat
+that text as lossy, since formatting, links and layout are discarded.
 
 | Goal | Criteria |
 |---|---|
