@@ -119,7 +119,7 @@ class UnreadCountSensor(_BaseEmailSensor):
 
     @property
     def extra_state_attributes(self) -> dict:
-        return {ATTR_FOLDER: self._entry.data.get(CONF_FOLDER, "INBOX")}
+        return {ATTR_FOLDER: self.coordinator.folder}
 
 
 class TotalCountSensor(_BaseEmailSensor):
@@ -143,7 +143,7 @@ class TotalCountSensor(_BaseEmailSensor):
 
     @property
     def extra_state_attributes(self) -> dict:
-        return {ATTR_FOLDER: self._entry.data.get(CONF_FOLDER, "INBOX")}
+        return {ATTR_FOLDER: self.coordinator.folder}
 
 
 class FoldersSensor(_BaseEmailSensor):
@@ -208,6 +208,6 @@ class LastEmailSensor(_BaseEmailSensor):
             ATTR_SENDER_EMAIL: email.get(ATTR_SENDER_EMAIL),
             ATTR_DATE: email.get(ATTR_DATE),
             ATTR_UID: email.get(ATTR_UID),
-            ATTR_FOLDER: self._entry.data.get(CONF_FOLDER, "INBOX"),
+            ATTR_FOLDER: self.coordinator.folder,
             "recent_emails": recent,
         }

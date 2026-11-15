@@ -56,6 +56,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     """Set up Email IMAP from a config entry."""
     implementation = await async_get_config_entry_implementation(hass, entry)
     oauth_session = OAuth2Session(hass, entry, implementation)
+    settings = {**entry.data, **entry.options}
 
     coordinator = EmailDataUpdateCoordinator(
         hass=hass,
@@ -63,8 +64,8 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
         email_address=entry.data[CONF_EMAIL],
         imap_host=GMAIL_IMAP_HOST,
         imap_port=GMAIL_IMAP_PORT,
-        folder=entry.data.get(CONF_FOLDER, DEFAULT_FOLDER),
-        scan_interval=entry.data.get(CONF_SCAN_INTERVAL, DEFAULT_SCAN_INTERVAL),
+        folder=settings.get(CONF_FOLDER, DEFAULT_FOLDER),
+        scan_interval=settings.get(CONF_SCAN_INTERVAL, DEFAULT_SCAN_INTERVAL),
     )
 
     try:
@@ -106,9 +107,10 @@ async def async_unload_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
 async def _async_update_listener(hass: HomeAssistant, entry: ConfigEntry) -> None:
     """Reload entry when user-facing config changes (not on token refresh)."""
     coordinator: EmailDataUpdateCoordinator = hass.data[DOMAIN][entry.entry_id]
+    settings = {**entry.data, **entry.options}
     if (
-        entry.data.get(CONF_FOLDER) != coordinator.folder
-        or entry.data.get(CONF_SCAN_INTERVAL) != coordinator.scan_interval
+        settings.get(CONF_FOLDER) != coordinator.folder
+        or settings.get(CONF_SCAN_INTERVAL) != coordinator.scan_interval
     ):
         await hass.config_entries.async_reload(entry.entry_id)
 
