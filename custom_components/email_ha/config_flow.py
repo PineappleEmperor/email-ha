@@ -100,12 +100,9 @@ class OAuth2FlowHandler(
         """Intercept after token exchange to collect mailbox settings or update token."""
         self._token_data = data
         if self.source == SOURCE_REAUTH:
-            entry = self._get_reauth_entry()
-            self.hass.config_entries.async_update_entry(
-                entry,
-                data={**entry.data, **data},
+            return self.async_update_reload_and_abort(
+                self._get_reauth_entry(), data_updates=data
             )
-            return self.async_abort(reason="reauth_successful")
         return await self.async_step_settings()
 
     async def async_step_settings(
