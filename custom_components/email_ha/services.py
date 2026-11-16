@@ -1,6 +1,6 @@
-"""The integration's actions."""
+"""The integration's actions: search the mailbox, and change messages with modify access."""
 
-from collections.abc import Awaitable, Callable
+from collections.abc import Awaitable, Callable, Coroutine
 from typing import Any
 
 from aiohttp import ClientError
@@ -16,13 +16,21 @@ import probatio
 
 from .api import ApiAuthError, ApiError
 from .const import (
+    ATTR_ADD_LABELS,
     ATTR_INCLUDE_ATTACHMENTS,
     ATTR_INCLUDE_FULL_BODY,
     ATTR_LABEL,
     ATTR_MAX_RESULTS,
+    ATTR_MESSAGE_ID,
     ATTR_QUERY,
+    ATTR_REMOVE_LABELS,
     DOMAIN,
+    SERVICE_ARCHIVE,
+    SERVICE_MARK_READ,
+    SERVICE_MARK_UNREAD,
+    SERVICE_MODIFY_LABELS,
     SERVICE_QUERY_EMAILS,
+    SERVICE_TRASH,
 )
 from .coordinator import EmailConfigEntry, GmailCoordinator
 from .parsing import parse_metadata, parse_raw
@@ -37,6 +45,24 @@ QUERY_SCHEMA = probatio.Schema(
         ),
         probatio.Optional(ATTR_INCLUDE_FULL_BODY, default=False): cv.boolean,
         probatio.Optional(ATTR_INCLUDE_ATTACHMENTS, default=False): cv.boolean,
+    }
+)
+MESSAGES_SCHEMA = probatio.Schema(
+    {
+        probatio.Optional(ATTR_DEVICE_ID): cv.string,
+        probatio.Required(ATTR_MESSAGE_ID): probatio.All(
+            probatio.EnsureList(), [cv.string]
+        ),
+    }
+)
+MODIFY_LABELS_SCHEMA = MESSAGES_SCHEMA.extend(
+    {
+        probatio.Optional(ATTR_ADD_LABELS, default=[]): probatio.All(
+            probatio.EnsureList(), [cv.string]
+        ),
+        probatio.Optional(ATTR_REMOVE_LABELS, default=[]): probatio.All(
+            probatio.EnsureList(), [cv.string]
+        ),
     }
 )
 
@@ -125,6 +151,63 @@ async def _async_query_emails(call: ServiceCall) -> dict[str, Any]:
     return {"emails": await _async_call_api(coordinator, _query)}
 
 
+def _modify_action(
+    add: list[str], remove: list[str]
+) -> Callable[[ServiceCall], Coroutine[Any, Any, None]]:
+    """Build an action that adds and removes fixed labels on each message."""
+
+    async def _action(call: ServiceCall) -> None:
+        """Change the messages' labels."""
+        coordinator = _writable(call)
+
+        async def _modify() -> None:
+            for message_id in call.data[ATTR_MESSAGE_ID]:
+                await coordinator.gmail.modify_message(
+                    message_id, add=add, remove=remove
+                )
+
+        await _async_call_api(coordinator, _modify)
+        await coordinator.async_notify()
+
+    return _action
+
+
+def _writable(call: ServiceCall) -> GmailCoordinator:
+    """Return the account the call names, refusing one signed in read-only."""
+    coordinator = _coordinator(call)
+    if not coordinator.can_modify:
+        raise ServiceValidationError(
+            translation_domain=DOMAIN, translation_key="read_only_account"
+        )
+    return coordinator
+
+
+async def _async_trash(call: ServiceCall) -> None:
+    """Move the messages to the trash."""
+    coordinator = _writable(call)
+
+    async def _trash() -> None:
+        for message_id in call.data[ATTR_MESSAGE_ID]:
+            await coordinator.gmail.trash_message(message_id)
+
+    await _async_call_api(coordinator, _trash)
+    await coordinator.async_notify()
+
+
+async def _async_modify_labels(call: ServiceCall) -> None:
+    """Add and remove labels, given by name or ID, on the messages."""
+    coordinator = _writable(call)
+    add = [_label_id(coordinator, label) for label in call.data[ATTR_ADD_LABELS]]
+    remove = [_label_id(coordinator, label) for label in call.data[ATTR_REMOVE_LABELS]]
+
+    async def _modify() -> None:
+        for message_id in call.data[ATTR_MESSAGE_ID]:
+            await coordinator.gmail.modify_message(message_id, add=add, remove=remove)
+
+    await _async_call_api(coordinator, _modify)
+    await coordinator.async_notify()
+
+
 @callback
 def async_setup_services(hass: HomeAssistant) -> None:
     """Register the integration's actions."""
@@ -134,4 +217,18 @@ def async_setup_services(hass: HomeAssistant) -> None:
         _async_query_emails,
         schema=QUERY_SCHEMA,
         supports_response=SupportsResponse.ONLY,
+    )
+    for service, add, remove in (
+        (SERVICE_MARK_READ, [], ["UNREAD"]),
+        (SERVICE_MARK_UNREAD, ["UNREAD"], []),
+        (SERVICE_ARCHIVE, [], ["INBOX"]),
+    ):
+        hass.services.async_register(
+            DOMAIN, service, _modify_action(add, remove), schema=MESSAGES_SCHEMA
+        )
+    hass.services.async_register(
+        DOMAIN, SERVICE_TRASH, _async_trash, schema=MESSAGES_SCHEMA
+    )
+    hass.services.async_register(
+        DOMAIN, SERVICE_MODIFY_LABELS, _async_modify_labels, schema=MODIFY_LABELS_SCHEMA
     )

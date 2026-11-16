@@ -100,6 +100,9 @@
     "notifications_failed": {
       "message": "Could not set up Gmail's notifications: {error}"
     },
+    "read_only_account": {
+      "message": "This account was signed in read only. Reconfigure it with read and modify access to change messages."
+    },
     "upgrade_required": {
       "message": "Email HA 2.0 reads Gmail through the Gmail API and Cloud Pub/Sub. Sign in again to grant that access and name your Google Cloud project."
     }
@@ -129,6 +132,70 @@
     }
   },
   "services": {
+    "archive": {
+      "description": "Removes messages from the inbox. Needs read and modify access.",
+      "fields": {
+        "device_id": {
+          "description": "The Gmail account to use. Needed only when more than one is configured.",
+          "name": "Account"
+        },
+        "message_id": {
+          "description": "The Gmail message IDs to change, as the event, the Last email sensor and the query action give them.",
+          "name": "Message IDs"
+        }
+      },
+      "name": "Archive"
+    },
+    "mark_read": {
+      "description": "Marks messages as read. Needs read and modify access.",
+      "fields": {
+        "device_id": {
+          "description": "The Gmail account to use. Needed only when more than one is configured.",
+          "name": "Account"
+        },
+        "message_id": {
+          "description": "The Gmail message IDs to change, as the event, the Last email sensor and the query action give them.",
+          "name": "Message IDs"
+        }
+      },
+      "name": "Mark read"
+    },
+    "mark_unread": {
+      "description": "Marks messages as unread. Needs read and modify access.",
+      "fields": {
+        "device_id": {
+          "description": "The Gmail account to use. Needed only when more than one is configured.",
+          "name": "Account"
+        },
+        "message_id": {
+          "description": "The Gmail message IDs to change, as the event, the Last email sensor and the query action give them.",
+          "name": "Message IDs"
+        }
+      },
+      "name": "Mark unread"
+    },
+    "modify_labels": {
+      "description": "Adds and removes labels on messages. Needs read and modify access.",
+      "fields": {
+        "add_labels": {
+          "description": "Labels to add, by name or ID.",
+          "name": "Labels to add"
+        },
+        "device_id": {
+          "description": "The Gmail account to use. Needed only when more than one is configured.",
+          "name": "Account"
+        },
+        "message_id": {
+          "description": "The Gmail message IDs to change, as the event, the Last email sensor and the query action give them.",
+          "name": "Message IDs"
+        },
+        "remove_labels": {
+          "description": "Labels to remove, by name or ID.",
+          "name": "Labels to remove"
+        }
+      },
+      "name": "Change labels"
+    },
     "query_emails": {
       "description": "Searches the mailbox with Gmail's search syntax and returns the matching emails, newest first, as the action's response.",
       "fields": {
@@ -158,6 +225,20 @@
         }
       },
       "name": "Query emails"
+    },
+    "trash": {
+      "description": "Moves messages to the trash. Needs read and modify access.",
+      "fields": {
+        "device_id": {
+          "description": "The Gmail account to use. Needed only when more than one is configured.",
+          "name": "Account"
+        },
+        "message_id": {
+          "description": "The Gmail message IDs to change, as the event, the Last email sensor and the query action give them.",
+          "name": "Message IDs"
+        }
+      },
+      "name": "Move to trash"
     }
   }
 }

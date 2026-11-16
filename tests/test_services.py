@@ -11,7 +11,16 @@ from homeassistant.helpers import device_registry as dr
 import pytest
 from pytest_homeassistant.common import MockConfigEntry
 
-from custom_components.email_ha.const import DOMAIN, SERVICE_QUERY_EMAILS
+from custom_components.email_ha.const import (
+    ACCESS_MODIFY,
+    DOMAIN,
+    SERVICE_ARCHIVE,
+    SERVICE_MARK_READ,
+    SERVICE_MARK_UNREAD,
+    SERVICE_MODIFY_LABELS,
+    SERVICE_QUERY_EMAILS,
+    SERVICE_TRASH,
+)
 
 from .conftest import FakeGoogle, make_token
 
@@ -133,4 +142,93 @@ async def test_query_api_error(hass: HomeAssistant, google: FakeGoogle) -> None:
     google.fail("GET messages", HTTPStatus.INTERNAL_SERVER_ERROR)
     with pytest.raises(HomeAssistantError) as err:
         await _query(hass)
+    assert err.value.translation_key == "api_error"
+
+
+@pytest.mark.usefixtures("init_integration")
+@pytest.mark.parametrize(
+    "service",
+    [
+        SERVICE_MARK_READ,
+        SERVICE_MARK_UNREAD,
+        SERVICE_ARCHIVE,
+        SERVICE_TRASH,
+        SERVICE_MODIFY_LABELS,
+    ],
+)
+async def test_read_only_account_refuses_changes(
+    hass: HomeAssistant, google: FakeGoogle, service: str
+) -> None:
+    """A read-only account changes nothing."""
+    with pytest.raises(ServiceValidationError) as err:
+        await hass.services.async_call(
+            DOMAIN, service, {"message_id": "m3"}, blocking=True
+        )
+    assert err.value.translation_key == "read_only_account"
+    assert google.messages["m3"]["labelIds"] == ["INBOX", "UNREAD"]
+
+
+@pytest.mark.usefixtures("init_integration")
+@pytest.mark.parametrize("access", [ACCESS_MODIFY])
+@pytest.mark.parametrize(
+    ("service", "data", "labels"),
+    [
+        (SERVICE_MARK_READ, {}, ["INBOX"]),
+        (SERVICE_MARK_UNREAD, {}, ["INBOX", "UNREAD"]),
+        (SERVICE_ARCHIVE, {}, ["UNREAD"]),
+        (SERVICE_TRASH, {}, ["TRASH"]),
+        (
+            SERVICE_MODIFY_LABELS,
+            {"add_labels": "Receipts", "remove_labels": ["inbox"]},
+            ["UNREAD", "Label_1"],
+        ),
+    ],
+)
+async def test_changes_with_modify_access(
+    hass: HomeAssistant,
+    google: FakeGoogle,
+    service: str,
+    data: dict[str, Any],
+    labels: list[str],
+) -> None:
+    """Each action changes the messages it names."""
+    await hass.services.async_call(
+        DOMAIN, service, {"message_id": ["m3"], **data}, blocking=True
+    )
+    assert google.messages["m3"]["labelIds"] == labels
+
+
+@pytest.mark.usefixtures("init_integration")
+@pytest.mark.parametrize("access", [ACCESS_MODIFY])
+async def test_modify_unknown_label(hass: HomeAssistant) -> None:
+    """Adding a label the account does not have is refused."""
+    with pytest.raises(ServiceValidationError) as err:
+        await hass.services.async_call(
+            DOMAIN,
+            SERVICE_MODIFY_LABELS,
+            {"message_id": "m3", "add_labels": "Nope"},
+            blocking=True,
+        )
+    assert err.value.translation_key == "label_not_found"
+
+
+@pytest.mark.usefixtures("init_integration")
+@pytest.mark.parametrize("access", [ACCESS_MODIFY])
+@pytest.mark.parametrize(
+    ("service", "key"),
+    [
+        (SERVICE_MARK_READ, "POST messages/*/modify"),
+        (SERVICE_TRASH, "POST messages/*/trash"),
+        (SERVICE_MODIFY_LABELS, "POST messages/*/modify"),
+    ],
+)
+async def test_change_api_error(
+    hass: HomeAssistant, google: FakeGoogle, service: str, key: str
+) -> None:
+    """A Gmail failure fails the action."""
+    google.fail(key, HTTPStatus.INTERNAL_SERVER_ERROR)
+    with pytest.raises(HomeAssistantError) as err:
+        await hass.services.async_call(
+            DOMAIN, service, {"message_id": "m3"}, blocking=True
+        )
     assert err.value.translation_key == "api_error"

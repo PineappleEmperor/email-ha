@@ -16,8 +16,23 @@
     }
   },
   "services": {
+    "archive": {
+      "service": "mdi:archive-arrow-down-outline"
+    },
+    "mark_read": {
+      "service": "mdi:email-open-outline"
+    },
+    "mark_unread": {
+      "service": "mdi:email-mark-as-unread"
+    },
+    "modify_labels": {
+      "service": "mdi:label-outline"
+    },
     "query_emails": {
       "service": "mdi:email-search-outline"
+    },
+    "trash": {
+      "service": "mdi:delete-outline"
     }
   }
 }

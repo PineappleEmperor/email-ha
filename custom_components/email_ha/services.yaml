@@ -28,3 +28,40 @@ query_emails:
       default: false
       selector:
         boolean: {}
+mark_read: &messages
+  fields:
+    device_id:
+      required: false
+      selector:
+        device:
+          integration: email_ha
+    message_id:
+      required: true
+      selector:
+        text:
+          multiple: true
+mark_unread: *messages
+archive: *messages
+trash: *messages
+modify_labels:
+  fields:
+    device_id:
+      required: false
+      selector:
+        device:
+          integration: email_ha
+    message_id:
+      required: true
+      selector:
+        text:
+          multiple: true
+    add_labels:
+      required: false
+      selector:
+        text:
+          multiple: true
+    remove_labels:
+      required: false
+      selector:
+        text:
+          multiple: true
