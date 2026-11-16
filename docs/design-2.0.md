@@ -1,6 +1,6 @@
 # Email HA 2.0: the Gmail API, pushed through Cloud Pub/Sub
 
-Status: agreed design, implemented on `feat/gmail-api`.
+Status: implemented on `feat/gmail-api`.
 
 ## Why
 
@@ -107,8 +107,9 @@ with `labelIds=[label]` and `labelFilterBehavior=include`. Each call returns the
 
 ## Catching up
 
-The coordinator stores the last `historyId` it has processed in memory, and in
-`entry.data` once a day, not on every change, to keep config-entry writes rare.
+The coordinator keeps the last `historyId` it has processed in memory, and stores it in
+`entry.data` at each daily watch renewal and when the entry unloads, not on every
+change, to keep config-entry writes rare.
 
 On each refresh it calls `users.history.list(startHistoryId, historyTypes=messageAdded,
 labelId=label)`:
@@ -168,8 +169,8 @@ A modify action on a read-only account raises `ServiceValidationError`
 |---|---|
 | `api.py` | `GmailClient` and `PubSubClient` over a shared `aiohttp` session and an async token getter; typed errors `ApiAuthError`, `ApiError`, `HistoryExpiredError`; no Home Assistant imports |
 | `parsing.py` | 1.x's RFC 822 parser, now reading `raw` messages, plus a parser for `metadata` payloads |
-| `coordinator.py` | state, history catch-up, events, watch renewal, the pull loop |
-| `push.py` | the webhook handler, delivery choice, cloudhook |
+| `coordinator.py` | state, history catch-up, events, watch renewal |
+| `push.py` | the delivery choice, the cloudhook, the webhook handler, the pull loop |
 | `config_flow.py` | user, reauth, reconfigure, options |
 | `services.py`, `sensor.py`, `diagnostics.py` | as in 1.x |
 
@@ -181,9 +182,10 @@ A modify action on a read-only account raises `ServiceValidationError`
 Config entry version 1 becomes version 2 in `async_migrate_entry`, without network calls:
 
 - `folder` becomes `label`: `INBOX` stays; `[Gmail]/Sent Mail`, `[Gmail]/Spam`,
-  `[Gmail]/Trash`, `[Gmail]/Drafts`, `[Gmail]/Starred`, `[Gmail]/Important` and
-  `[Gmail]/All Mail` map to `SENT`, `SPAM`, `TRASH`, `DRAFT`, `STARRED`, `IMPORTANT` and
-  no label; any other name is kept for setup to resolve by name;
+  `[Gmail]/Trash`, `[Gmail]/Drafts`, `[Gmail]/Starred` and `[Gmail]/Important` map to
+  `SENT`, `SPAM`, `TRASH`, `DRAFT`, `STARRED` and `IMPORTANT`; `[Gmail]/All Mail`, which
+  has no label, becomes `INBOX`; any other name is kept for setup to resolve by name,
+  and a label that no longer exists falls back to `INBOX` so the entry still loads;
 - `access` is set to read only, and the `email` key stays.
 
 At setup, a version-2 entry with no `project_id`, or a token without the `pubsub` scope,
