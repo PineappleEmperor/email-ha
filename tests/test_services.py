@@ -1,52 +1,97 @@
-"""Tests for the query_emails action."""
+"""Tests for the query and message actions."""
+
+from http import HTTPStatus
+from typing import Any
 
 from homeassistant.config_entries import SOURCE_REAUTH
+from homeassistant.const import CONF_EMAIL
 from homeassistant.core import HomeAssistant
 from homeassistant.exceptions import HomeAssistantError, ServiceValidationError
+from homeassistant.helpers import device_registry as dr
 import pytest
 from pytest_homeassistant.common import MockConfigEntry
 
 from custom_components.email_ha.const import DOMAIN, SERVICE_QUERY_EMAILS
 
-from .conftest import FakeMailbox, make_token
+from .conftest import FakeGoogle, make_token
 
 
-async def _query(hass: HomeAssistant, **data: object) -> dict:
+async def _query(hass: HomeAssistant, **data: Any) -> list[dict[str, Any]]:
     response = await hass.services.async_call(
         DOMAIN, SERVICE_QUERY_EMAILS, data, blocking=True, return_response=True
     )
     assert response is not None
-    return dict(response)
+    emails = response["emails"]
+    assert isinstance(emails, list)
+    return [dict(email) for email in emails if isinstance(email, dict)]
+
+
+def _device_id(hass: HomeAssistant, entry: MockConfigEntry) -> str:
+    device = dr.async_get(hass).async_get_device_by_identifier(
+        (DOMAIN, entry.entry_id), entry.entry_id
+    )
+    assert device is not None
+    return device.id
 
 
 @pytest.mark.usefixtures("init_integration")
-async def test_query_single_account(hass: HomeAssistant) -> None:
-    """With one account the action needs no account named."""
-    response = await _query(hass, max_results=2)
-    subjects = [email["subject"] for email in response["emails"]]
-    assert subjects == ["Third", "Second"]
-    assert "body_text" not in response["emails"][0]
+async def test_query_metadata(hass: HomeAssistant) -> None:
+    """With one account the action needs no account, and returns metadata."""
+    emails = await _query(hass)
+    assert [email["subject"] for email in emails] == ["Third", "Second", "First"]
+    assert emails[0]["message_id"] == "m3"
+    assert emails[0]["thread_id"] == "tm3"
+    assert emails[0]["sender_email"] == "alice@example.com"
+    assert emails[0]["label_ids"] == ["INBOX", "UNREAD"]
+    assert "body_text" not in emails[0]
 
 
-async def test_query_full_body(
-    hass: HomeAssistant, init_integration: MockConfigEntry
-) -> None:
-    """The full body comes back when asked for."""
-    response = await _query(
-        hass, config_entry_id=init_integration.entry_id, include_full_body=True
+@pytest.mark.usefixtures("init_integration")
+async def test_query_search_label(hass: HomeAssistant, google: FakeGoogle) -> None:
+    """The search and the label, by name, narrow the results."""
+    google.add_message("Invoice 42", labels=["Label_1"])
+    assert [e["subject"] for e in await _query(hass, query="invoice")] == ["Invoice 42"]
+    assert [e["subject"] for e in await _query(hass, label="receipts")] == [
+        "Invoice 42"
+    ]
+    assert await _query(hass, query="nothing like this") == []
+
+
+@pytest.mark.usefixtures("init_integration")
+async def test_query_full_message(hass: HomeAssistant) -> None:
+    """The body and attachments come from the raw message when asked for."""
+    emails = await _query(
+        hass, max_results=1, include_full_body=True, include_attachments=True
     )
-    assert response["emails"][0]["body_text"].startswith("Body of Third")
+    assert emails[0]["message_id"] == "m3"
+    assert emails[0]["body_text"] == "Body of Third"
+    assert emails[0]["attachments"] == []
+    assert emails[0]["label_ids"] == ["INBOX", "UNREAD"]
 
 
-@pytest.mark.usefixtures("credentials", "mailbox")
-async def test_query_needs_account_with_two(
+@pytest.mark.usefixtures("init_integration")
+async def test_query_unknown_label(hass: HomeAssistant) -> None:
+    """A label the account does not have is refused."""
+    with pytest.raises(ServiceValidationError) as err:
+        await _query(hass, label="Nope")
+    assert err.value.translation_key == "label_not_found"
+
+
+@pytest.mark.usefixtures("credentials", "google")
+async def test_two_accounts_need_a_device(
     hass: HomeAssistant, config_entry: MockConfigEntry
 ) -> None:
-    """With two accounts the action must be told which."""
+    """With two accounts the action must be told which, by device."""
     second = MockConfigEntry(
         domain=DOMAIN,
         unique_id="other@example.com",
-        data={**config_entry.data, "email": "other@example.com", "token": make_token()},
+        version=2,
+        data={
+            **config_entry.data,
+            CONF_EMAIL: "other@example.com",
+            "token": make_token(),
+        },
+        options=dict(config_entry.options),
     )
     config_entry.add_to_hass(hass)
     second.add_to_hass(hass)
@@ -56,22 +101,23 @@ async def test_query_needs_account_with_two(
     with pytest.raises(ServiceValidationError) as err:
         await _query(hass)
     assert err.value.translation_key == "account_required"
+    assert await _query(hass, device_id=_device_id(hass, second), max_results=1)
 
 
 @pytest.mark.usefixtures("init_integration")
-async def test_query_unknown_account(hass: HomeAssistant) -> None:
-    """An entry ID that is not a loaded account is refused."""
+async def test_unknown_device(hass: HomeAssistant) -> None:
+    """A device that is not a loaded account is refused."""
     with pytest.raises(ServiceValidationError) as err:
-        await _query(hass, config_entry_id="nope")
+        await _query(hass, device_id="nope")
     assert err.value.translation_key == "account_not_loaded"
 
 
 @pytest.mark.usefixtures("init_integration")
-async def test_query_auth_failure_starts_reauth(
-    hass: HomeAssistant, mailbox: FakeMailbox
+async def test_query_refused_token_starts_reauth(
+    hass: HomeAssistant, google: FakeGoogle
 ) -> None:
-    """Gmail refusing the token during a query asks for a sign-in."""
-    mailbox.accept_tokens = set()
+    """Google refusing the token during a query asks for a sign-in."""
+    google.fail("GET messages", HTTPStatus.UNAUTHORIZED)
     with pytest.raises(HomeAssistantError) as err:
         await _query(hass)
     assert err.value.translation_key == "auth_failed"
@@ -82,8 +128,9 @@ async def test_query_auth_failure_starts_reauth(
 
 
 @pytest.mark.usefixtures("init_integration")
-async def test_query_unknown_folder(hass: HomeAssistant) -> None:
-    """A folder Gmail does not have fails the action."""
+async def test_query_api_error(hass: HomeAssistant, google: FakeGoogle) -> None:
+    """A Gmail failure fails the action."""
+    google.fail("GET messages", HTTPStatus.INTERNAL_SERVER_ERROR)
     with pytest.raises(HomeAssistantError) as err:
-        await _query(hass, folder="Nope")
-    assert err.value.translation_key == "query_failed"
+        await _query(hass)
+    assert err.value.translation_key == "api_error"

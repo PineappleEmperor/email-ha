@@ -1,8 +1,13 @@
-"""Unit tests for the email parser."""
+"""Unit tests for turning Gmail's payloads into dictionaries."""
 
+import base64
 from email.message import EmailMessage
 
-from custom_components.email_ha.imap_client import parse_email_bytes
+from custom_components.email_ha.parsing import (
+    parse_email_bytes,
+    parse_metadata,
+    parse_raw,
+)
 
 
 def _multipart() -> bytes:
@@ -20,9 +25,8 @@ def _multipart() -> bytes:
 
 def test_headers_decoded() -> None:
     """Encoded words, the sender and the date are decoded."""
-    parsed = parse_email_bytes(_multipart(), "7")
-    assert parsed == {
-        "uid": "7",
+    assert parse_email_bytes(_multipart(), "m7") == {
+        "message_id": "m7",
         "subject": "Élèonore",
         "sender_name": "Bob Example",
         "sender_email": "bob@example.com",
@@ -32,7 +36,7 @@ def test_headers_decoded() -> None:
 
 def test_bodies_extracted() -> None:
     """The plain and HTML parts come back when asked for."""
-    parsed = parse_email_bytes(_multipart(), "7", include_full_body=True)
+    parsed = parse_email_bytes(_multipart(), "m7", include_full_body=True)
     assert parsed["body_text"] == "Plain text part"
     assert parsed["body_html"] == "<p>HTML part</p>"
     assert parsed["body_text_derived_from_html"] is False
@@ -40,7 +44,7 @@ def test_bodies_extracted() -> None:
 
 def test_attachments_extracted() -> None:
     """Attachments come back base64-encoded with their metadata."""
-    parsed = parse_email_bytes(_multipart(), "7", include_attachments=True)
+    parsed = parse_email_bytes(_multipart(), "m7", include_attachments=True)
     assert parsed["attachments"] == [
         {
             "filename": "bill.pdf",
@@ -54,7 +58,7 @@ def test_attachments_extracted() -> None:
 def test_bad_date_kept_as_text() -> None:
     """A date that does not parse is passed through as written."""
     raw = b"Subject: Odd\r\nDate: not a date\r\n\r\nx\r\n"
-    assert parse_email_bytes(raw, "1")["date"] == "not a date"
+    assert parse_email_bytes(raw, "m1")["date"] == "not a date"
 
 
 def test_single_part_html_body() -> None:
@@ -66,7 +70,7 @@ def test_single_part_html_body() -> None:
         "<script>x()</script></body></html>",
         subtype="html",
     )
-    parsed = parse_email_bytes(msg.as_bytes(), "1", include_full_body=True)
+    parsed = parse_email_bytes(msg.as_bytes(), "m1", include_full_body=True)
     assert parsed["body_html"].startswith("<html>")
     assert parsed["body_text"] == "Hi\n\nOne & two"
     assert parsed["body_text_derived_from_html"] is True
@@ -77,7 +81,56 @@ def test_single_part_text_body() -> None:
     msg = EmailMessage()
     msg["Subject"] = "Plain"
     msg.set_content("Just text")
-    parsed = parse_email_bytes(msg.as_bytes(), "1", include_full_body=True)
+    parsed = parse_email_bytes(msg.as_bytes(), "m1", include_full_body=True)
     assert parsed["body_text"] == "Just text"
     assert parsed["body_html"] == ""
     assert parsed["body_text_derived_from_html"] is False
+
+
+def test_metadata() -> None:
+    """A metadata payload's headers and Gmail fields are read."""
+    parsed = parse_metadata(
+        {
+            "id": "m1",
+            "threadId": "t1",
+            "labelIds": ["INBOX"],
+            "snippet": "Hello",
+            "payload": {
+                "headers": [
+                    {"name": "subject", "value": "=?utf-8?q?R=C3=A9sum=C3=A9?="},
+                    {"name": "FROM", "value": "Carol <carol@example.com>"},
+                ]
+            },
+            "internalDate": "1794000000000",
+        }
+    )
+    assert parsed == {
+        "message_id": "m1",
+        "thread_id": "t1",
+        "subject": "Résumé",
+        "sender_name": "Carol",
+        "sender_email": "carol@example.com",
+        "date": "2026-11-06T21:20:00+00:00",
+        "snippet": "Hello",
+        "label_ids": ["INBOX"],
+    }
+
+
+def test_metadata_without_date() -> None:
+    """A message with neither a Date header nor a received time has no date."""
+    assert parse_metadata({"id": "m1"})["date"] is None
+
+
+def test_raw() -> None:
+    """A raw payload, its base64url padding stripped, is parsed in full."""
+    encoded = base64.urlsafe_b64encode(_multipart()).decode().rstrip("=")
+    parsed = parse_raw(
+        {"id": "m7", "threadId": "t7", "labelIds": ["INBOX"], "raw": encoded},
+        include_full_body=True,
+        include_attachments=False,
+    )
+    assert parsed["subject"] == "Élèonore"
+    assert parsed["thread_id"] == "t7"
+    assert parsed["label_ids"] == ["INBOX"]
+    assert parsed["body_text"] == "Plain text part"
+    assert "attachments" not in parsed

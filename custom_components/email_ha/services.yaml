@@ -1,24 +1,24 @@
 query_emails:
   fields:
-    config_entry_id:
+    device_id:
       required: false
       selector:
-        config_entry:
+        device:
           integration: email_ha
-    folder:
-      default: INBOX
+    query:
+      default: ""
       selector:
         text: {}
-    search_criteria:
-      default: ALL
+    label:
+      required: false
       selector:
         text: {}
     max_results:
-      default: 50
+      default: 10
       selector:
         number:
           min: 1
-          max: 200
+          max: 100
           mode: box
     include_full_body:
       default: false

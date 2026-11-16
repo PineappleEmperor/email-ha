@@ -1,14 +1,14 @@
 {
   "domain": "email_ha",
   "name": "Email HA",
+  "after_dependencies": ["cloud"],
   "codeowners": ["@PineappleEmperor"],
   "config_flow": true,
-  "dependencies": ["application_credentials"],
+  "dependencies": ["application_credentials", "webhook"],
   "documentation": "https://github.com/PineappleEmperor/email-ha",
   "integration_type": "service",
   "iot_class": "cloud_push",
   "issue_tracker": "https://github.com/PineappleEmperor/email-ha/issues",
-  "loggers": ["aioimaplib"],
-  "requirements": ["aioimaplib>=1.0.1"],
+  "requirements": [],
   "version": "1.2.6"
 }

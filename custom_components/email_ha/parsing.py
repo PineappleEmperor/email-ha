@@ -1,9 +1,8 @@
-"""Async IMAP client for Gmail, signed in with XOAUTH2."""
+"""Turn Gmail's message payloads into the dictionaries events and actions return."""
 
-import asyncio
 import base64
 import binascii
-import contextlib
+from datetime import UTC, datetime
 import email
 from email.header import decode_header
 from email.message import Message
@@ -11,10 +10,7 @@ from email.utils import parseaddr, parsedate_to_datetime
 from html.parser import HTMLParser
 import logging
 import re
-from typing import Any, Self, cast, override
-
-import aioimaplib
-from aioimaplib.aioimaplib import STOP_WAIT_SERVER_PUSH
+from typing import Any, override
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -201,7 +197,7 @@ def _get_attachments(msg: Message) -> list[dict[str, Any]]:
 
 def parse_email_bytes(
     raw: bytes,
-    uid: str,
+    message_id: str,
     include_full_body: bool = False,
     include_attachments: bool = False,
 ) -> dict[str, Any]:
@@ -219,7 +215,7 @@ def parse_email_bytes(
     sender_name, sender_email = parseaddr(_decode_header_value(msg.get("From", "")))
 
     result: dict[str, Any] = {
-        "uid": uid,
+        "message_id": message_id,
         "subject": _decode_header_value(msg.get("Subject")),
         "sender_name": sender_name,
         "sender_email": sender_email,
@@ -241,189 +237,51 @@ def parse_email_bytes(
     return result
 
 
-def _extract_literal_bytes(lines: list) -> bytes | None:
-    """Pull the raw message bytes out of an aioimaplib fetch response."""
-    best: bytes | None = None
-    for item in lines:
-        if isinstance(item, (bytes, bytearray)):
-            b = bytes(item)
-            if best is None or len(b) > len(best):
-                best = b
-    # Discard obviously-short status lines (closing parens, etc.)
-    if best is not None and len(best) < 50:
-        return None
-    return best
-
-
-class ImapAuthError(Exception):
-    """Raised when XOAUTH2 authentication fails."""
-
-
-class ImapClientError(Exception):
-    """Raised on general IMAP operation errors."""
-
-
-class ImapClient:
-    """Async IMAP client that authenticates via XOAUTH2."""
-
-    def __init__(self, host: str, port: int = 993) -> None:
-        """Remember where to connect; nothing opens until connect()."""
-        self._host = host
-        self._port = port
-        self._client: aioimaplib.IMAP4_SSL | None = None
-
-    async def __aenter__(self) -> Self:
-        """Enter context manager."""
-        return self
-
-    async def __aexit__(self, *_: object) -> None:
-        """Exit context manager and disconnect."""
-        await self.disconnect()
-
-    async def connect(self, user: str, access_token: str) -> None:
-        """Open a TLS connection and authenticate via XOAUTH2."""
-        client = aioimaplib.IMAP4_SSL(host=self._host, port=self._port)
-        await client.wait_hello_from_server()
-
-        response = await client.xoauth2(user, cast(bytes, access_token))
-        if response.result != "OK":
-            await client.logout()
-            raise ImapAuthError(f"XOAUTH2 authentication failed: {response.lines}")
-
-        self._client = client
-
-    async def disconnect(self) -> None:
-        """Log out and close the connection."""
-        if self._client is not None:
-            try:
-                await self._client.logout()
-            except (OSError, aioimaplib.AioImapException) as err:
-                _LOGGER.debug("IMAP logout failed: %s: %s", type(err).__name__, err)
-            finally:
-                self._client = None
-
-    async def list_folders(self) -> list[str]:
-        """Return selectable folder names for the account."""
-        if self._client is None:
-            raise ImapClientError("Not connected")
-
-        response = await self._client.list('""', cast(re.Pattern[str], '"*"'))
-        if response.result != "OK":
-            return []
-
-        folders: list[str] = []
-        for line in response.lines:
-            text = line.decode() if isinstance(line, bytes) else str(line)
-            if r"\Noselect" in text:
-                continue
-            m = re.search(r'"/" (?:"([^"]+)"|(\S+))$', text)
-            if m:
-                folders.append(m.group(1) or m.group(2))
-        return folders
-
-    async def get_folder_status(self, folder: str) -> dict[str, int]:
-        """Return MESSAGES and UNSEEN counts for a folder."""
-        if self._client is None:
-            raise ImapClientError("Not connected")
-
-        response = await self._client.status(folder, "(MESSAGES UNSEEN)")
-        result = {"messages": 0, "unseen": 0}
-        if response.result != "OK":
-            return result
-
-        for line in response.lines:
-            text = line.decode() if isinstance(line, bytes) else str(line)
-            for key in ("MESSAGES", "UNSEEN"):
-                m = re.search(rf"{key} (\d+)", text)
-                if m:
-                    result[key.lower()] = int(m.group(1))
-
-        return result
-
-    async def search_emails(
-        self,
-        folder: str,
-        criteria: str = "ALL",
-        max_results: int = 10,
-        include_full_body: bool = False,
-        include_attachments: bool = False,
-    ) -> list[dict[str, Any]]:
-        """IMAP criteria search."""
-        if self._client is None:
-            raise ImapClientError("Not connected")
-
-        exam_resp = await self._client.select(folder)
-        if exam_resp.result != "OK":
-            raise ImapClientError(f"Cannot open folder '{folder}': {exam_resp.lines}")
-
-        response = await self._client.uid_search(*criteria.split(), charset=None)
-        if response.result != "OK":
-            raise ImapClientError(
-                f"UID SEARCH failed for folder '{folder}': {response.lines}"
-            )
-        if not response.lines:
-            return []
-
-        uid_line = response.lines[0]
-        if isinstance(uid_line, bytes):
-            uid_line = uid_line.decode()
-        uids = uid_line.strip().split()
-        if not uids:
-            return []
-
-        # UIDs are in ascending order, so take the most recent N
-        recent = uids[-max_results:]
-
-        emails: list[dict[str, Any]] = []
-        for uid in reversed(recent):
-            data = await self._fetch_email(uid, include_full_body, include_attachments)
-            if data:
-                emails.append(data)
-
-        return emails
-
-    async def _fetch_email(
-        self,
-        uid: str,
-        include_full_body: bool = False,
-        include_attachments: bool = False,
-    ) -> dict[str, Any] | None:
-        """Fetch and parse a single message by UID."""
-        if self._client is None:
-            return None
+def _date_iso(date_header: str, internal_date: str | None) -> str | None:
+    """Return the Date header as ISO 8601, else Gmail's received time."""
+    if date_header:
         try:
-            response = await self._client.uid("fetch", uid, "(BODY.PEEK[])")
-            if response.result != "OK":
-                return None
-            raw = _extract_literal_bytes(response.lines)
-            if raw is None:
-                return None
-            return parse_email_bytes(raw, uid, include_full_body, include_attachments)
-        except (OSError, aioimaplib.AioImapException) as err:
-            _LOGGER.debug(
-                "Failed to fetch UID %s: %s: %s", uid, type(err).__name__, err
-            )
-            return None
+            return parsedate_to_datetime(date_header).isoformat()
+        except TypeError, ValueError, IndexError:
+            return date_header
+    if internal_date:
+        return datetime.fromtimestamp(int(internal_date) / 1000, UTC).isoformat()
+    return None
 
-    async def idle_wait(self, timeout: float) -> list[bytes] | None:
-        """Run one IDLE cycle; folder must already be selected."""
-        if self._client is None:
-            raise ImapClientError("Not connected")
-        idle = await self._client.idle_start(timeout=timeout)
-        try:
-            push = cast(list[bytes], await self._client.wait_server_push())
-        except TimeoutError:
-            return None
-        else:
-            if push is STOP_WAIT_SERVER_PUSH or not push:
-                return None
-            return [line for line in push if isinstance(line, bytes)] or None
-        finally:
-            self._client.idle_done()
-            if not idle.done():
-                idle.cancel()
-            with contextlib.suppress(
-                asyncio.CancelledError, aioimaplib.AioImapException
-            ):
-                async with asyncio.timeout(10):
-                    await idle
+
+def parse_metadata(message: dict[str, Any]) -> dict[str, Any]:
+    """Describe a message fetched in Gmail's metadata format."""
+    headers = {
+        str(h.get("name", "")).lower(): str(h.get("value", ""))
+        for h in message.get("payload", {}).get("headers", [])
+    }
+    sender_name, sender_email = parseaddr(_decode_header_value(headers.get("from")))
+    return {
+        "message_id": message["id"],
+        "thread_id": message.get("threadId"),
+        "subject": _decode_header_value(headers.get("subject")),
+        "sender_name": sender_name,
+        "sender_email": sender_email,
+        "date": _date_iso(headers.get("date", ""), message.get("internalDate")),
+        "snippet": message.get("snippet", ""),
+        "label_ids": message.get("labelIds", []),
+    }
+
+
+def parse_raw(
+    message: dict[str, Any], *, include_full_body: bool, include_attachments: bool
+) -> dict[str, Any]:
+    """Describe a message fetched in Gmail's raw format, with its body when asked."""
+    raw = base64.urlsafe_b64decode(message["raw"] + "=" * (-len(message["raw"]) % 4))
+    parsed = parse_email_bytes(
+        raw,
+        message["id"],
+        include_full_body=include_full_body,
+        include_attachments=include_attachments,
+    )
+    return {
+        **parsed,
+        "thread_id": message.get("threadId"),
+        "snippet": message.get("snippet", ""),
+        "label_ids": message.get("labelIds", []),
+    }

@@ -1,35 +1,63 @@
 {
   "config": {
     "abort": {
-      "already_configured": "This Gmail address is already configured."
+      "already_configured": "This Gmail account is already configured.",
+      "cannot_connect": "Could not reach Gmail. Check the connection, then try again.",
+      "gmail_api_disabled": "The Gmail API is not enabled in your Google Cloud project. Enable it, then try again.",
+      "wrong_account": "You signed in with a different Google account from the one this entry is for."
+    },
+    "error": {
+      "cannot_connect": "Could not reach Google. Check the connection, then try again.",
+      "gmail_api_disabled": "The Gmail API is not enabled in this project.",
+      "permission_denied": "Your Google account cannot manage Pub/Sub in this project.",
+      "project_not_found": "No Google Cloud project has this ID.",
+      "pubsub_api_disabled": "The Cloud Pub/Sub API is not enabled in this project.",
+      "watch_failed": "Gmail could not publish to this project's topic. The project must be the one that holds your OAuth client."
     },
     "step": {
       "auth": {
-        "description": "Follow the link to let Home Assistant read your Gmail over IMAP.",
         "title": "Sign in with Google"
       },
-      "reauth_confirm": {
-        "description": "Google refused the stored sign-in for this account. Submit to sign in again.",
-        "title": "Sign in with Google again"
-      },
-      "settings": {
+      "project": {
         "data": {
-          "folder": "Folder"
+          "label": "Label",
+          "project_id": "Project ID"
         },
         "data_description": {
-          "folder": "The IMAP folder the sensors watch, such as INBOX or [Gmail]/Sent Mail."
+          "label": "The label the sensors and the new-email event watch.",
+          "project_id": "The ID of the Google Cloud project that holds your OAuth client, with the Gmail API and the Cloud Pub/Sub API enabled. The integration creates its own topic and subscription there."
         },
-        "description": "Choose which folder to watch.",
-        "title": "Mailbox settings"
+        "description": "Signed in as {email}. Name the project Gmail should publish its notifications through, and the label to watch.",
+        "title": "Google Cloud project"
+      },
+      "reauth_confirm": {
+        "data": {
+          "access": "Access"
+        },
+        "data_description": {
+          "access": "Read only lets the integration read your mail. Read and modify also lets its actions mark messages read, archive them, label them and move them to the trash."
+        },
+        "description": "Google refused the stored sign-in, or this version needs more access than it was given. Choose the access level, then sign in.",
+        "title": "Sign in with Google again"
+      },
+      "reconfigure": {
+        "data": {
+          "access": "Access"
+        },
+        "data_description": {
+          "access": "Read only lets the integration read your mail. Read and modify also lets its actions mark messages read, archive them, label them and move them to the trash."
+        },
+        "description": "Choose the access level, then sign in again. The next step asks for the project.",
+        "title": "Change access or project"
       },
       "user": {
         "data": {
-          "email": "Gmail address"
+          "access": "Access"
         },
         "data_description": {
-          "email": "The Google account to sign in with. IMAP must be turned on in its Gmail settings."
+          "access": "Read only lets the integration read your mail. Read and modify also lets its actions mark messages read, archive them, label them and move them to the trash."
         },
-        "description": "Enter your Gmail address. You will be sent to Google to sign in.",
+        "description": "Choose how much the integration may do with your mail. You will then sign in with Google.",
         "title": "Set up Gmail"
       }
     }
@@ -37,7 +65,7 @@
   "entity": {
     "sensor": {
       "folders": {
-        "name": "Folders"
+        "name": "Labels"
       },
       "last_email": {
         "name": "Last email"
@@ -52,48 +80,61 @@
   },
   "exceptions": {
     "account_not_loaded": {
-      "message": "No loaded Email HA account has the entry ID {entry_id}."
+      "message": "The device {device_id} is not a loaded Email HA account."
     },
     "account_required": {
       "message": "More than one account is configured, or none is loaded: choose an account."
     },
+    "api_disabled": {
+      "message": "A Google API this integration needs is not enabled in the project: {error}"
+    },
+    "api_error": {
+      "message": "The Gmail API call failed: {error}"
+    },
     "auth_failed": {
-      "message": "Gmail refused the stored sign-in. Sign in again from the integration page."
+      "message": "Google refused the stored sign-in. Sign in again from the integration page."
     },
-    "imap_auth_failed": {
-      "message": "Gmail refused the stored sign-in over IMAP."
+    "label_not_found": {
+      "message": "The account has no label named {label}."
     },
-    "imap_error": {
-      "message": "Could not read the mailbox over IMAP: {error}"
+    "notifications_failed": {
+      "message": "Could not set up Gmail's notifications: {error}"
     },
-    "query_failed": {
-      "message": "The IMAP search failed: {error}"
+    "upgrade_required": {
+      "message": "Email HA 2.0 reads Gmail through the Gmail API and Cloud Pub/Sub. Sign in again to grant that access and name your Google Cloud project."
     }
   },
   "options": {
+    "abort": {
+      "not_loaded": "The account is not loaded, so its labels cannot be read. Fix the error shown on the integration page first."
+    },
     "step": {
       "init": {
         "data": {
-          "folder": "Folder"
+          "label": "Label"
         },
         "data_description": {
-          "folder": "The IMAP folder the sensors watch, such as INBOX or [Gmail]/Sent Mail."
+          "label": "The label the sensors and the new-email event watch."
         },
         "title": "Gmail options"
       }
     }
   },
+  "selector": {
+    "access": {
+      "options": {
+        "modify": "Read and modify",
+        "read_only": "Read only"
+      }
+    }
+  },
   "services": {
     "query_emails": {
-      "description": "Searches an IMAP folder with IMAP search criteria and returns the matching emails as the action's response.",
+      "description": "Searches the mailbox with Gmail's search syntax and returns the matching emails, newest first, as the action's response.",
       "fields": {
-        "config_entry_id": {
-          "description": "The account to search. Needed only when more than one is configured.",
+        "device_id": {
+          "description": "The Gmail account to use. Needed only when more than one is configured.",
           "name": "Account"
-        },
-        "folder": {
-          "description": "The IMAP folder to search, such as INBOX, [Gmail]/Sent Mail or [Gmail]/Spam.",
-          "name": "Folder"
         },
         "include_attachments": {
           "description": "Return each attachment base64-encoded, with its filename, content type and size. Responses can be large.",
@@ -103,13 +144,17 @@
           "description": "Return the whole plain-text and HTML body of each email.",
           "name": "Include full body"
         },
+        "label": {
+          "description": "Limit the search to one label, by name or ID.",
+          "name": "Label"
+        },
         "max_results": {
-          "description": "The most emails to return, newest first.",
+          "description": "The most emails to return.",
           "name": "Maximum results"
         },
-        "search_criteria": {
-          "description": "An IMAP search string, such as ALL, UNSEEN, FROM user@example.com or SINCE 01-Jan-2026.",
-          "name": "Search criteria"
+        "query": {
+          "description": "A Gmail search, as typed in Gmail's search box, such as is:unread from:alerts@example.com newer_than:2d.",
+          "name": "Query"
         }
       },
       "name": "Query emails"
