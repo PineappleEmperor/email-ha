@@ -17,9 +17,7 @@ rules:
   docs-conditions:
     status: exempt
     comment: The integration provides no condition platform.
-  entity-event-setup:
-    status: exempt
-    comment: Entities subscribe to nothing but their coordinator.
+  entity-event-setup: done
   entity-unique-id: done
   has-entity-name: done
   runtime-data: done
@@ -43,7 +41,9 @@ rules:
   entity-translations: done
   entity-device-class:
     status: exempt
-    comment: Message and label counts and a subject have no sensor device class.
+    comment: >-
+      Message and label counts and a subject have no sensor device class, and a new
+      email is none of the event device classes (doorbell, button, motion).
   devices: done
   entity-category: todo
   entity-disabled-by-default: todo

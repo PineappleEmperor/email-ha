@@ -63,6 +63,18 @@
     }
   },
   "entity": {
+    "event": {
+      "new_email": {
+        "name": "New email",
+        "state_attributes": {
+          "event_type": {
+            "state": {
+              "new_email": "New email"
+            }
+          }
+        }
+      }
+    },
     "sensor": {
       "folders": {
         "name": "Labels"

@@ -35,7 +35,8 @@ mailbox and, if you allow it, mark mail read, archive it, label it or bin it.
 | What | Details |
 |---|---|
 | **Sensors** | Unread count · Total count · Labels · Last email (sender, date, message ID and the three newest messages as attributes) |
-| **Event** | `email_ha_new_email`, fired once for each message added to the watched label |
+| **Event entity** | New email, which fires once for each message added to the watched label |
+| **Bus event** | `email_ha_new_email`, the same signal for other integrations and automations to consume |
 | **Actions** | `query_emails` searches with Gmail's own search syntax; `mark_read`, `mark_unread`, `archive`, `trash` and `modify_labels` change messages, with read-and-modify access |
 
 ### How data updates
@@ -116,12 +117,43 @@ manage, so use an account whose projects you are happy for it to reach.
 | Labels | Labels on the account | `labels` |
 | Last email | Subject of the newest message | `sender_name`, `sender_email`, `date`, `message_id`, `thread_id`, `label`, `recent_emails` |
 
-## Event: `email_ha_new_email`
+## Event entity: New email
 
-Fired once for each message added to the watched label, with `email_address`, `label`,
-`message_id`, `thread_id`, `subject`, `sender_name`, `sender_email`, `date`, `snippet`
-and `label_ids`. Mail that arrives while Home Assistant is stopped fires its events
-when it starts again.
+Each account has a New email event entity, such as `event.gmail_you_new_email`. It
+fires once for each message added to the watched label, with the event type
+`new_email` and the attributes `message_id`, `thread_id`, `subject`, `sender_name`,
+`sender_email`, `date` and `label`.
+
+```yaml
+triggers:
+  - trigger: state
+    entity_id: event.gmail_you_new_email
+conditions:
+  - condition: template
+    value_template: "{{ trigger.to_state.attributes.sender_email == 'alerts@example.com' }}"
+actions:
+  - action: notify.notify
+    data:
+      message: "New alert: {{ trigger.to_state.attributes.subject }}"
+```
+
+## Bus event: `email_ha_new_email`
+
+The same signal as a bus event, for other integrations and for automations that match
+on its data. It is a stable contract: fired once for each message added to the watched
+label, oldest first, with `config_entry_id`, `device_id`, `email_address`, `label`,
+`message_id`, `thread_id`, `subject`, `sender_name`, `sender_email` and `date`.
+
+Events and entity states are recorded, so neither carries the body or a snippet. Pass
+the event's `device_id` and `message_id` to `query_emails` to read the body.
+
+- `label` is the watched label's name, such as `INBOX` or `Receipts`. Messages added to
+  other labels fire nothing.
+- `date` is the email's Date header in UTC, ISO 8601 with its `+00:00` offset, or the
+  time Gmail received it when that header is missing or unreadable.
+- Mail that arrives while Home Assistant is stopped fires its events when it starts
+  again. After a crash, rather than a clean stop, messages from up to a day before can
+  fire a second time, so match on `message_id` where that matters.
 
 ```yaml
 triggers:
@@ -224,6 +256,9 @@ These need **Read and modify** access. Each takes `message_id`, one ID or a list
 - Each email's `uid` is now `message_id`, in the action's response, the event and the
   Last email sensor; `folder` attributes are now `label`. To read one email, pass its
   `message_id` to `query_emails` in place of `UID n` criteria.
+- The bus event now fires once for every new message, where 1.x fired only for the
+  newest, and it carries `config_entry_id` and `device_id`. A New email event entity
+  fires alongside it.
 - Every `date` is now in UTC, where 1.x kept the sender's offset.
 - The watched folder carries over as its label; `[Gmail]/All Mail` becomes the inbox.
 - Home Assistant 2026.11.1 or newer is needed.

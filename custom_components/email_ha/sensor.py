@@ -9,14 +9,12 @@ from homeassistant.components.sensor import (
     SensorEntityDescription,
     SensorStateClass,
 )
-from homeassistant.const import CONF_EMAIL
 from homeassistant.core import HomeAssistant
-from homeassistant.helpers.device_registry import DeviceEntryType, DeviceInfo
 from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 from homeassistant.helpers.typing import StateType
 from homeassistant.helpers.update_coordinator import CoordinatorEntity
 
-from .const import ATTR_LABEL, ATTR_MESSAGE_ID, DOMAIN
+from .const import ATTR_LABEL, ATTR_MESSAGE_ID
 from .coordinator import EmailConfigEntry, EmailData, GmailCoordinator
 
 PARALLEL_UPDATES = 0
@@ -129,13 +127,7 @@ class EmailSensor(CoordinatorEntity[GmailCoordinator], SensorEntity):
         self.entity_description = description
         entry = coordinator.config_entry
         self._attr_unique_id = f"{entry.entry_id}_{description.key}"
-        self._attr_device_info = DeviceInfo(
-            identifiers={(DOMAIN, entry.entry_id)},
-            name=f"Gmail – {entry.data[CONF_EMAIL].split('@')[0]}",
-            manufacturer="Google",
-            model="Gmail API",
-            entry_type=DeviceEntryType.SERVICE,
-        )
+        self._attr_device_info = coordinator.device_info
 
     @property
     @override

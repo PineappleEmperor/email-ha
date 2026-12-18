@@ -51,7 +51,7 @@ from .services import async_setup_services
 
 _LOGGER = logging.getLogger(__name__)
 
-PLATFORMS = [Platform.SENSOR]
+PLATFORMS = [Platform.EVENT, Platform.SENSOR]
 
 CONFIG_SCHEMA = cv.config_entry_only_config_schema(DOMAIN)
 
@@ -123,6 +123,8 @@ async def async_setup_entry(hass: HomeAssistant, entry: EmailConfigEntry) -> Non
     )
     entry.async_on_unload(coordinator.async_save_history)
     await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
+    # The first refresh's catch-up ran before the event entity existed.
+    coordinator.async_release_held_emails()
 
 
 async def async_unload_entry(hass: HomeAssistant, entry: EmailConfigEntry) -> None:

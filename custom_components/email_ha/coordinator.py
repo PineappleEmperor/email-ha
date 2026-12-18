@@ -1,6 +1,6 @@
 """Coordinator for one Gmail account: label state, history catch-up and the watch."""
 
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
@@ -11,9 +11,11 @@ from typing import Any, override
 from aiohttp import ClientError
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.const import CONF_EMAIL
-from homeassistant.core import HomeAssistant, callback
+from homeassistant.core import CALLBACK_TYPE, HomeAssistant, callback
 from homeassistant.exceptions import ConfigEntryAuthFailed, OAuth2TokenRequestBaseError
+from homeassistant.helpers import device_registry as dr
 from homeassistant.helpers.debounce import Debouncer
+from homeassistant.helpers.device_registry import DeviceEntryType, DeviceInfo
 from homeassistant.helpers.update_coordinator import DataUpdateCoordinator, UpdateFailed
 
 from .api import (
@@ -43,6 +45,17 @@ from .parsing import parse_metadata
 _LOGGER = logging.getLogger(__name__)
 
 type EmailConfigEntry = ConfigEntry[GmailCoordinator]
+type NewEmailListener = Callable[[dict[str, Any]], None]
+
+# What the new-email event and the event entity say about each email.
+EVENT_EMAIL_FIELDS = (
+    "message_id",
+    "thread_id",
+    "subject",
+    "sender_name",
+    "sender_email",
+    "date",
+)
 
 
 @dataclass
@@ -120,6 +133,39 @@ class GmailCoordinator(DataUpdateCoordinator[EmailData]):
         self.labels: dict[str, str] = {}
         self._labels_fetched_at: float | None = None
         self.topic, self.subscription = resource_names(self.email)
+        self.device_info = DeviceInfo(
+            identifiers={(DOMAIN, config_entry.entry_id)},
+            name=f"Gmail – {self.email.split('@')[0]}",
+            manufacturer="Google",
+            model="Gmail API",
+            entry_type=DeviceEntryType.SERVICE,
+        )
+        self.device_id: str | None = None
+        self._new_email_listeners: list[NewEmailListener] = []
+        # Emails found before the platforms are set up, held for the event entity.
+        self._held_emails: list[dict[str, Any]] | None = []
+
+    @callback
+    def async_add_new_email_listener(self, listener: NewEmailListener) -> CALLBACK_TYPE:
+        """Call listener with each new email; return the function that stops it."""
+        self._new_email_listeners.append(listener)
+        return lambda: self._new_email_listeners.remove(listener)
+
+    @callback
+    def async_release_held_emails(self) -> None:
+        """Hand the listeners the emails found before the platforms were set up."""
+        held, self._held_emails = self._held_emails or [], None
+        for email in held:
+            self._announce(email)
+
+    @callback
+    def _announce(self, email: dict[str, Any]) -> None:
+        """Pass a new email to the listeners, or hold it until they are set up."""
+        if self._held_emails is not None:
+            self._held_emails.append(email)
+            return
+        for listener in self._new_email_listeners:
+            listener(email)
 
     @property
     def label_name(self) -> str:
@@ -150,7 +196,16 @@ class GmailCoordinator(DataUpdateCoordinator[EmailData]):
 
     @override
     async def _async_setup(self) -> None:
-        """Resolve the label, and start history at the mailbox's current point."""
+        """Register the device, resolve the label, and find the history start point."""
+        # Before the first refresh, whose catch-up events carry the device's ID.
+        self.device_id = (
+            dr.async_get(self.hass)
+            .async_get_or_create_from_info(
+                config_entry_id=self.config_entry.entry_id,
+                device_info=self.device_info,
+            )
+            .id
+        )
         with api_errors():
             await self._async_refresh_labels(force=True)
             label_id = self.label_id_for(self.label_id)
@@ -215,10 +270,21 @@ class GmailCoordinator(DataUpdateCoordinator[EmailData]):
                     details = parse_metadata(await self.gmail.get_message(message_id))
                 except ApiNotFoundError:
                     continue
+                # Events are recorded, so they carry no snippet, body or label list.
+                email = {
+                    "label": self.label_name,
+                    **{key: details[key] for key in EVENT_EMAIL_FIELDS},
+                }
                 self.hass.bus.async_fire(
                     EVENT_NEW_EMAIL,
-                    {"email_address": self.email, "label": self.label_name, **details},
+                    {
+                        "config_entry_id": self.config_entry.entry_id,
+                        "device_id": self.device_id,
+                        "email_address": self.email,
+                        **email,
+                    },
                 )
+                self._announce(email)
         self.history_id = latest
 
     async def async_notify(self) -> None:

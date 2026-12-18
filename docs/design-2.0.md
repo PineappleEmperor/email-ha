@@ -142,10 +142,23 @@ Unique IDs keep the 1.x keys, so history carries over.
 | `folders` | Labels | number of labels on the account | `labels` |
 | `last_email` | Last email | subject of the newest message, cut to 255 | `sender_name`, `sender_email`, `date`, `message_id`, `thread_id`, `label`, `recent_emails` |
 
+`new_email` is an event entity (New email), as HA's docs prefer for a momentary
+signal: event type `new_email`, attributes `message_id`, `thread_id`, `subject`,
+`sender_name`, `sender_email`, `date`, `label`. It subscribes to the coordinator in
+`async_added_to_hass`. Emails the first refresh's catch-up finds are held by the
+coordinator until `async_setup_entry` has forwarded the platforms, then handed over.
+
 ## Event: `email_ha_new_email`
 
-One per message added to the label: `email_address`, `label`, `message_id`, `thread_id`,
-`subject`, `sender_name`, `sender_email`, `date`, `snippet`, `label_ids`.
+The contract between integrations. One per message added to the label, oldest first:
+`config_entry_id`, `device_id`, `email_address`, `label`, `message_id`, `thread_id`,
+`subject`, `sender_name`, `sender_email`, `date`. Events are recorded, so no body,
+snippet or label list: consumers fetch the body on demand with `query_emails` and
+`message_id`. The coordinator registers the account's device in `_async_setup`, so
+events fired by the first refresh's catch-up already carry its `device_id`.
+
+`date`, here and everywhere else, is the Date header converted to UTC (a `-0000` zone
+read as UTC), else Gmail's `internalDate`.
 
 ## Actions
 
@@ -173,6 +186,7 @@ A modify action on a read-only account raises `ServiceValidationError`
 | `push.py` | the delivery choice, the cloudhook, the webhook handler, the pull loop |
 | `config_flow.py` | user, reauth, reconfigure, options |
 | `services.py`, `sensor.py`, `diagnostics.py` | as in 1.x |
+| `event.py` | the New email event entity |
 
 `aioimaplib` leaves the requirements. Calls use `async_get_clientsession(hass)`
 (`inject-websession`).

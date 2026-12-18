@@ -14,7 +14,7 @@ from freezegun.api import FrozenDateTimeFactory
 from homeassistant.config_entries import SOURCE_REAUTH, ConfigEntryState
 from homeassistant.const import CONF_EMAIL, CONF_WEBHOOK_ID
 from homeassistant.core import Event, HomeAssistant
-from homeassistant.helpers import entity_registry as er
+from homeassistant.helpers import device_registry as dr, entity_registry as er
 import pytest
 from pytest_homeassistant.common import MockConfigEntry, async_fire_time_changed
 from pytest_homeassistant.test_util.aiohttp import AiohttpClientMocker
@@ -155,6 +155,7 @@ async def test_webhook_push(
     config_entry: MockConfigEntry,
     hass_client_no_auth: ClientSessionGenerator,
     entity_registry: er.EntityRegistry,
+    device_registry: dr.DeviceRegistry,
     events: list[Event],
     freezer: FrozenDateTimeFactory,
 ) -> None:
@@ -183,6 +184,27 @@ async def test_webhook_push(
     assert events[0].data["sender_email"] == "bob@example.com"
     assert events[0].data["email_address"] == EMAIL
     assert events[0].data["label"] == "INBOX"
+    assert events[0].data["date"] == "2026-11-15T10:00:00+00:00"
+    assert events[0].data["config_entry_id"] == config_entry.entry_id
+    device = device_registry.async_get_device_by_identifier(
+        (DOMAIN, config_entry.entry_id), config_entry.entry_id
+    )
+    assert device is not None
+    assert events[0].data["device_id"] == device.id
+    # Recorded, so the event leaves out the snippet and the label list.
+    assert "snippet" not in events[0].data
+    assert "label_ids" not in events[0].data
+
+    entity_id = entity_registry.async_get_entity_id(
+        "event", DOMAIN, f"{config_entry.entry_id}_new_email"
+    )
+    assert entity_id is not None
+    state = hass.states.get(entity_id)
+    assert state is not None
+    assert state.attributes["event_type"] == "new_email"
+    assert state.attributes["subject"] == "Fourth"
+    assert state.attributes["message_id"] == events[0].data["message_id"]
+    assert state.attributes["label"] == "INBOX"
 
 
 @pytest.mark.usefixtures("credentials")
@@ -361,6 +383,8 @@ async def test_mail_while_stopped_fires_events(
     hass: HomeAssistant,
     google: FakeGoogle,
     config_entry: MockConfigEntry,
+    device_registry: dr.DeviceRegistry,
+    entity_registry: er.EntityRegistry,
     events: list[Event],
     freezer: FrozenDateTimeFactory,
 ) -> None:
@@ -375,6 +399,20 @@ async def test_mail_while_stopped_fires_events(
     await config_entry.runtime_data.async_notify()
     await _settle(hass, freezer)
     assert [event.data["subject"] for event in events] == ["While stopped"]
+    # Fired during the first refresh, before the entities exist, it still names the
+    # device, and the event entity receives it once set up.
+    device = device_registry.async_get_device_by_identifier(
+        (DOMAIN, config_entry.entry_id), config_entry.entry_id
+    )
+    assert device is not None
+    assert events[0].data["device_id"] == device.id
+    entity_id = entity_registry.async_get_entity_id(
+        "event", DOMAIN, f"{config_entry.entry_id}_new_email"
+    )
+    assert entity_id is not None
+    state = hass.states.get(entity_id)
+    assert state is not None
+    assert state.attributes["subject"] == "While stopped"
 
 
 @pytest.mark.usefixtures("credentials", "google")
