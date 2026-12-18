@@ -97,6 +97,9 @@
     "label_not_found": {
       "message": "The account has no label named {label}."
     },
+    "message_id_exclusive": {
+      "message": "Message IDs name the emails to return, so they cannot be combined with a query, a label or a page token."
+    },
     "notifications_failed": {
       "message": "Could not set up Gmail's notifications: {error}"
     },
@@ -216,8 +219,16 @@
           "name": "Label"
         },
         "max_results": {
-          "description": "The most emails to return.",
+          "description": "The most emails to return in one page.",
           "name": "Maximum results"
+        },
+        "message_id": {
+          "description": "Return just these emails, by the Gmail message IDs the new-email event and the Last email sensor give. A message that no longer exists is left out. Cannot be combined with a query, a label or a page token.",
+          "name": "Message IDs"
+        },
+        "page_token": {
+          "description": "The next_page_token from an earlier response, to return the page after it. Use the same query, label and maximum.",
+          "name": "Page token"
         },
         "query": {
           "description": "A Gmail search, as typed in Gmail's search box, such as is:unread from:alerts@example.com newer_than:2d.",

@@ -175,7 +175,7 @@ class GmailCoordinator(DataUpdateCoordinator[EmailData]):
             await self._async_process_history()
             await self._async_refresh_labels()
             label = await self.gmail.get_label(self.label_id)
-            ids = await self.gmail.list_messages(
+            ids, _ = await self.gmail.list_messages(
                 label_ids=[self.label_id], max_results=RECENT_COUNT
             )
             emails = [

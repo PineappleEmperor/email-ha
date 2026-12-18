@@ -146,7 +146,8 @@ than one account is set up.
 ### `email_ha.query_emails`
 
 Searches with Gmail's search syntax, as typed in Gmail's search box, and returns the
-matches, newest first.
+matches a page at a time, newest first. Or, given `message_id`, returns just those
+emails.
 
 ```yaml
 action: email_ha.query_emails
@@ -156,16 +157,29 @@ data:
 response_variable: result
 ```
 
+```yaml
+# Read the body of the email an event announced.
+action: email_ha.query_emails
+data:
+  device_id: "{{ trigger.event.data.device_id }}"
+  message_id: "{{ trigger.event.data.message_id }}"
+  include_full_body: true
+response_variable: result
+```
+
 | Field | Meaning |
 |---|---|
-| `query` | A Gmail search, such as `is:unread`, `from:x`, `subject:invoice`, `has:attachment`. |
+| `query` | A Gmail search, such as `is:unread`, `from:x`, `subject:invoice`, `has:attachment`, `after:1734480000`. |
 | `label` | Limit the search to one label, by name or ID. |
-| `max_results` | The most emails to return, 1 to 100. |
+| `max_results` | The most emails to return in one page, 1 to 100. |
+| `page_token` | The `next_page_token` of an earlier response, to return the page after it. Keep the same `query`, `label` and `max_results`. |
+| `message_id` | Return just these emails, one ID or a list, in the order given. An ID with no message behind it is left out, not an error. Cannot be combined with `query`, `label` or `page_token`. |
 | `include_full_body` | Also return `body_text`, `body_html` and `body_text_derived_from_html`. When an email has no plain-text part, `body_text` is a lossy, tag-stripped copy of the HTML and `body_text_derived_from_html` is `true`. |
 | `include_attachments` | Also return `attachments`, base64-encoded, with filename, content type and size. |
 
 `result.emails` holds `message_id`, `thread_id`, `subject`, `sender_name`,
-`sender_email`, `date`, `snippet` and `label_ids` for each email.
+`sender_email`, `date`, `snippet` and `label_ids` for each email, with `date` as in the
+event. `result.next_page_token` names the next page, or is `null` after the last one.
 
 ### Changing messages
 
@@ -208,7 +222,9 @@ These need **Read and modify** access. Each takes `message_id`, one ID or a list
 - `query_emails` takes Gmail's search syntax in `query`, in place of IMAP criteria in
   `search_criteria`; `folder` becomes `label`, and `config_entry_id` becomes `device_id`.
 - Each email's `uid` is now `message_id`, in the action's response, the event and the
-  Last email sensor; `folder` attributes are now `label`.
+  Last email sensor; `folder` attributes are now `label`. To read one email, pass its
+  `message_id` to `query_emails` in place of `UID n` criteria.
+- Every `date` is now in UTC, where 1.x kept the sender's offset.
 - The watched folder carries over as its label; `[Gmail]/All Mail` becomes the inbox.
 - Home Assistant 2026.11.1 or newer is needed.
 

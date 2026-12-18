@@ -154,7 +154,7 @@ account is configured.
 
 | Action | Needs | Does |
 |---|---|---|
-| `query_emails` | read | `messages.list(q=…, labelIds=…, maxResults=…)`, then each message as `raw` when the full body or attachments are asked for, so 1.x's parser reads it, else `metadata` |
+| `query_emails` | read | `messages.list(q=…, labelIds=…, maxResults=…, pageToken=…)`, returning its `nextPageToken` as `next_page_token`; or, with `message_id`, `messages.get` for each ID, leaving out any Gmail answers 404 or 400 for. Each message is fetched as `raw` when the full body or attachments are asked for, so 1.x's parser reads it, else `metadata` |
 | `mark_read`, `mark_unread` | modify | `messages.modify` removing or adding `UNREAD` |
 | `archive` | modify | `messages.modify` removing `INBOX` |
 | `trash` | modify | `messages.trash` |

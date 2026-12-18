@@ -25,14 +25,22 @@ from custom_components.email_ha.const import (
 from .conftest import FakeGoogle, make_token
 
 
-async def _query(hass: HomeAssistant, **data: Any) -> list[dict[str, Any]]:
+async def _query_page(
+    hass: HomeAssistant, **data: Any
+) -> tuple[list[dict[str, Any]], Any]:
     response = await hass.services.async_call(
         DOMAIN, SERVICE_QUERY_EMAILS, data, blocking=True, return_response=True
     )
     assert response is not None
     emails = response["emails"]
     assert isinstance(emails, list)
-    return [dict(email) for email in emails if isinstance(email, dict)]
+    found = [dict(email) for email in emails if isinstance(email, dict)]
+    return found, response["next_page_token"]
+
+
+async def _query(hass: HomeAssistant, **data: Any) -> list[dict[str, Any]]:
+    emails, _ = await _query_page(hass, **data)
+    return emails
 
 
 def _device_id(hass: HomeAssistant, entry: MockConfigEntry) -> str:
@@ -76,6 +84,52 @@ async def test_query_full_message(hass: HomeAssistant) -> None:
     assert emails[0]["body_text"] == "Body of Third"
     assert emails[0]["attachments"] == []
     assert emails[0]["label_ids"] == ["INBOX", "UNREAD"]
+
+
+@pytest.mark.usefixtures("init_integration")
+async def test_query_pages(hass: HomeAssistant) -> None:
+    """A search reads a page at a time, each response naming the next page."""
+    emails, token = await _query_page(hass, max_results=2)
+    assert [email["subject"] for email in emails] == ["Third", "Second"]
+    assert token is not None
+    emails, token = await _query_page(hass, max_results=2, page_token=token)
+    assert [email["subject"] for email in emails] == ["First"]
+    assert token is None
+
+
+@pytest.mark.usefixtures("init_integration")
+async def test_query_by_message_id(hass: HomeAssistant, google: FakeGoogle) -> None:
+    """Message IDs return those messages in the order given, leaving out missing ones."""
+    google.fail("GET messages/*", HTTPStatus.BAD_REQUEST, "invalidArgument")
+    assert await _query(hass, message_id="not an id") == []
+    google.fail("GET messages/*", HTTPStatus.INTERNAL_SERVER_ERROR)
+    with pytest.raises(HomeAssistantError) as err:
+        await _query(hass, message_id="m1")
+    assert err.value.translation_key == "api_error"
+    google.failures.clear()
+
+    google.messages.pop("m2")
+    emails, token = await _query_page(
+        hass, message_id=["m1", "m2", "m3", "m1"], include_full_body=True
+    )
+    assert [email["message_id"] for email in emails] == ["m1", "m3"]
+    assert emails[0]["body_text"] == "Body of First"
+    assert token is None
+    assert await _query(hass, message_id="m2") == []
+
+
+@pytest.mark.usefixtures("init_integration")
+@pytest.mark.parametrize(
+    "data",
+    [{"query": "invoice"}, {"label": "INBOX"}, {"page_token": "2"}],
+)
+async def test_query_message_id_alone(
+    hass: HomeAssistant, data: dict[str, Any]
+) -> None:
+    """Message IDs cannot be combined with a search."""
+    with pytest.raises(ServiceValidationError) as err:
+        await _query(hass, message_id="m1", **data)
+    assert err.value.translation_key == "message_id_exclusive"
 
 
 @pytest.mark.usefixtures("init_integration")

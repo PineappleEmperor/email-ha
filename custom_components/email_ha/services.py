@@ -1,6 +1,7 @@
 """The integration's actions: search the mailbox, and change messages with modify access."""
 
 from collections.abc import Awaitable, Callable, Coroutine
+from http import HTTPStatus
 from typing import Any
 
 from aiohttp import ClientError
@@ -14,7 +15,7 @@ from homeassistant.helpers.device_registry import (
 )
 import probatio
 
-from .api import ApiAuthError, ApiError
+from .api import ApiAuthError, ApiError, ApiNotFoundError
 from .const import (
     ATTR_ADD_LABELS,
     ATTR_INCLUDE_ATTACHMENTS,
@@ -22,6 +23,7 @@ from .const import (
     ATTR_LABEL,
     ATTR_MAX_RESULTS,
     ATTR_MESSAGE_ID,
+    ATTR_PAGE_TOKEN,
     ATTR_QUERY,
     ATTR_REMOVE_LABELS,
     DOMAIN,
@@ -45,6 +47,10 @@ QUERY_SCHEMA = probatio.Schema(
         ),
         probatio.Optional(ATTR_INCLUDE_FULL_BODY, default=False): cv.boolean,
         probatio.Optional(ATTR_INCLUDE_ATTACHMENTS, default=False): cv.boolean,
+        probatio.Optional(ATTR_MESSAGE_ID): probatio.All(
+            probatio.EnsureList(), [cv.string]
+        ),
+        probatio.Optional(ATTR_PAGE_TOKEN): cv.string,
     }
 )
 MESSAGES_SCHEMA = probatio.Schema(
@@ -123,32 +129,62 @@ async def _async_call_api[T](
 
 
 async def _async_query_emails(call: ServiceCall) -> dict[str, Any]:
-    """Search the mailbox with Gmail's search syntax and return the matches."""
+    """Return a page of a Gmail search's matches, or the messages named by ID."""
     coordinator = _coordinator(call)
-    label = call.data.get(ATTR_LABEL)
-    label_ids = [_label_id(coordinator, label)] if label else None
     full_body = call.data[ATTR_INCLUDE_FULL_BODY]
     attachments = call.data[ATTR_INCLUDE_ATTACHMENTS]
     gmail = coordinator.gmail
 
-    async def _query() -> list[dict[str, Any]]:
-        ids = await gmail.list_messages(
+    async def _fetch(message_id: str) -> dict[str, Any]:
+        if not (full_body or attachments):
+            return parse_metadata(await gmail.get_message(message_id))
+        return parse_raw(
+            await gmail.get_message(message_id, fmt="raw"),
+            include_full_body=full_body,
+            include_attachments=attachments,
+        )
+
+    if (message_ids := call.data.get(ATTR_MESSAGE_ID)) is not None:
+        if (
+            call.data[ATTR_QUERY]
+            or ATTR_LABEL in call.data
+            or ATTR_PAGE_TOKEN in call.data
+        ):
+            raise ServiceValidationError(
+                translation_domain=DOMAIN, translation_key="message_id_exclusive"
+            )
+
+        async def _by_id() -> list[dict[str, Any]]:
+            emails = []
+            for message_id in dict.fromkeys(message_ids):
+                try:
+                    emails.append(await _fetch(message_id))
+                except ApiNotFoundError:
+                    continue
+                except ApiError as err:
+                    # Gmail refuses an ID that cannot be a message's with a 400;
+                    # like a deleted message, it has nothing to return.
+                    if err.status != HTTPStatus.BAD_REQUEST:
+                        raise
+            return emails
+
+        emails = await _async_call_api(coordinator, _by_id)
+        return {"emails": emails, "next_page_token": None}
+
+    label = call.data.get(ATTR_LABEL)
+    label_ids = [_label_id(coordinator, label)] if label else None
+
+    async def _query() -> tuple[list[dict[str, Any]], str | None]:
+        ids, next_page = await gmail.list_messages(
             label_ids=label_ids,
             query=call.data[ATTR_QUERY],
             max_results=call.data[ATTR_MAX_RESULTS],
+            page_token=call.data.get(ATTR_PAGE_TOKEN),
         )
-        if not (full_body or attachments):
-            return [parse_metadata(await gmail.get_message(m["id"])) for m in ids]
-        return [
-            parse_raw(
-                await gmail.get_message(m["id"], fmt="raw"),
-                include_full_body=full_body,
-                include_attachments=attachments,
-            )
-            for m in ids
-        ]
+        return [await _fetch(m["id"]) for m in ids], next_page
 
-    return {"emails": await _async_call_api(coordinator, _query)}
+    emails, next_page = await _async_call_api(coordinator, _query)
+    return {"emails": emails, "next_page_token": next_page}
 
 
 def _modify_action(

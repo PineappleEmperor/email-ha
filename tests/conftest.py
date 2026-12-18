@@ -189,7 +189,12 @@ class FakeGoogle:
                 if all(label in m["labelIds"] for label in wanted)
                 and text.casefold() in m["subject"].casefold()
             ]
-            return {"messages": found[: int(query["maxResults"])]} if found else {}
+            start = int(query.get("pageToken", 0))
+            end = start + int(query["maxResults"])
+            page: dict[str, Any] = {"messages": found[start:end]} if found else {}
+            if end < len(found):
+                page["nextPageToken"] = str(end)
+            return page
         if method == "GET" and (m := re.fullmatch(r"messages/([^/]+)", path)):
             if m[1] not in self.messages:
                 return HTTPStatus.NOT_FOUND, {}

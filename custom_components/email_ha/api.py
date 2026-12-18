@@ -133,15 +133,19 @@ class GmailClient(_GoogleRest):
         label_ids: list[str] | None = None,
         query: str | None = None,
         max_results: int,
-    ) -> list[dict[str, Any]]:
-        """Return up to max_results message IDs, newest first."""
+        page_token: str | None = None,
+    ) -> tuple[list[dict[str, Any]], str | None]:
+        """Return one page of message IDs, newest first, and the next page's token."""
         params: list[tuple[str, str]] = [("maxResults", str(max_results))]
         params += [("labelIds", label_id) for label_id in label_ids or []]
         if query:
             params.append(("q", query))
+        if page_token:
+            params.append(("pageToken", page_token))
         body = await self._request("GET", f"{GMAIL_URL}/messages", params=params)
         messages: list[dict[str, Any]] = body.get("messages", [])
-        return messages
+        next_page = body.get("nextPageToken")
+        return messages, str(next_page) if next_page else None
 
     async def get_message(
         self, message_id: str, *, fmt: str = "metadata"

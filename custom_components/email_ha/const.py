@@ -63,6 +63,7 @@ ATTR_ADD_LABELS = "add_labels"
 ATTR_INCLUDE_ATTACHMENTS = "include_attachments"
 ATTR_INCLUDE_FULL_BODY = "include_full_body"
 ATTR_MAX_RESULTS = "max_results"
+ATTR_PAGE_TOKEN = "page_token"
 ATTR_QUERY = "query"
 ATTR_REMOVE_LABELS = "remove_labels"
 

@@ -28,6 +28,15 @@ query_emails:
       default: false
       selector:
         boolean: {}
+    message_id:
+      required: false
+      selector:
+        text:
+          multiple: true
+    page_token:
+      required: false
+      selector:
+        text: {}
 mark_read: &messages
   fields:
     device_id:
