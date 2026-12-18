@@ -14,4 +14,4 @@ concurrency:
 
 jobs:
   pr:
-    uses: PineappleEmperor/release-flow/.github/workflows/pr-checks.yml@372a07e572eb870bf6a29f1cecf1118927dcbb91 # v1.2.0
+    uses: PineappleEmperor/release-flow/.github/workflows/pr-checks.yml@5adc8b70597709d59e388266c2b9023b8e421d18 # v1.2.1
