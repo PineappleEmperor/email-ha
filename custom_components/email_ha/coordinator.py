@@ -142,7 +142,8 @@ class GmailCoordinator(DataUpdateCoordinator[EmailData]):
         )
         self.device_id: str | None = None
         self._new_email_listeners: list[NewEmailListener] = []
-        # Emails found before the platforms are set up, held for the event entity.
+        # Emails found before Home Assistant has started, held so that the event entity
+        # and the integrations set up after this one hear of them too.
         self._held_emails: list[dict[str, Any]] | None = []
 
     @callback
@@ -152,18 +153,27 @@ class GmailCoordinator(DataUpdateCoordinator[EmailData]):
         return lambda: self._new_email_listeners.remove(listener)
 
     @callback
-    def async_release_held_emails(self) -> None:
-        """Hand the listeners the emails found before the platforms were set up."""
+    def async_release_held_emails(self, _hass: HomeAssistant) -> None:
+        """Announce the emails found before Home Assistant had started."""
         held, self._held_emails = self._held_emails or [], None
         for email in held:
             self._announce(email)
 
     @callback
     def _announce(self, email: dict[str, Any]) -> None:
-        """Pass a new email to the listeners, or hold it until they are set up."""
+        """Fire the event and tell the listeners, or hold the email until started."""
         if self._held_emails is not None:
             self._held_emails.append(email)
             return
+        self.hass.bus.async_fire(
+            EVENT_NEW_EMAIL,
+            {
+                "config_entry_id": self.config_entry.entry_id,
+                "device_id": self.device_id,
+                "email_address": self.email,
+                **email,
+            },
+        )
         for listener in self._new_email_listeners:
             listener(email)
 
@@ -271,20 +281,12 @@ class GmailCoordinator(DataUpdateCoordinator[EmailData]):
                 except ApiNotFoundError:
                     continue
                 # Events are recorded, so they carry no snippet, body or label list.
-                email = {
-                    "label": self.label_name,
-                    **{key: details[key] for key in EVENT_EMAIL_FIELDS},
-                }
-                self.hass.bus.async_fire(
-                    EVENT_NEW_EMAIL,
+                self._announce(
                     {
-                        "config_entry_id": self.config_entry.entry_id,
-                        "device_id": self.device_id,
-                        "email_address": self.email,
-                        **email,
-                    },
+                        "label": self.label_name,
+                        **{key: details[key] for key in EVENT_EMAIL_FIELDS},
+                    }
                 )
-                self._announce(email)
         self.history_id = latest
 
     async def async_notify(self) -> None:

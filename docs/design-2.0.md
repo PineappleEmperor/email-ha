@@ -145,8 +145,13 @@ Unique IDs keep the 1.x keys, so history carries over.
 `new_email` is an event entity (New email), as HA's docs prefer for a momentary
 signal: event type `new_email`, attributes `message_id`, `thread_id`, `subject`,
 `sender_name`, `sender_email`, `date`, `label`. It subscribes to the coordinator in
-`async_added_to_hass`. Emails the first refresh's catch-up finds are held by the
-coordinator until `async_setup_entry` has forwarded the platforms, then handed over.
+`async_added_to_hass`.
+
+Emails the first refresh's catch-up finds are held by the coordinator, bus event and
+entity alike, until `async_at_started`: integrations that list `email_ha` in
+`dependencies` or `after_dependencies`, and automation triggers, start listening only
+after this entry's setup. Once Home Assistant is running, as on a reload, they go out
+at the end of `async_setup_entry`.
 
 ## Event: `email_ha_new_email`
 

@@ -151,9 +151,10 @@ the event's `device_id` and `message_id` to `query_emails` to read the body.
   other labels fire nothing.
 - `date` is the email's Date header in UTC, ISO 8601 with its `+00:00` offset, or the
   time Gmail received it when that header is missing or unreadable.
-- Mail that arrives while Home Assistant is stopped fires its events when it starts
-  again. After a crash, rather than a clean stop, messages from up to a day before can
-  fire a second time, so match on `message_id` where that matters.
+- Mail that arrives while Home Assistant is stopped fires its events once it has
+  started again, after every integration has set up, so integrations that depend on
+  this one hear of it too. After a crash, rather than a clean stop, messages from up to
+  a day before can fire a second time, so match on `message_id` where that matters.
 
 ```yaml
 triggers:

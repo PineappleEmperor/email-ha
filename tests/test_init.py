@@ -12,8 +12,8 @@ from unittest.mock import AsyncMock, patch
 
 from freezegun.api import FrozenDateTimeFactory
 from homeassistant.config_entries import SOURCE_REAUTH, ConfigEntryState
-from homeassistant.const import CONF_EMAIL, CONF_WEBHOOK_ID
-from homeassistant.core import Event, HomeAssistant
+from homeassistant.const import CONF_EMAIL, CONF_WEBHOOK_ID, EVENT_HOMEASSISTANT_STARTED
+from homeassistant.core import CoreState, Event, HomeAssistant
 from homeassistant.helpers import device_registry as dr, entity_registry as er
 import pytest
 from pytest_homeassistant.common import MockConfigEntry, async_fire_time_changed
@@ -413,6 +413,31 @@ async def test_mail_while_stopped_fires_events(
     state = hass.states.get(entity_id)
     assert state is not None
     assert state.attributes["subject"] == "While stopped"
+
+
+@pytest.mark.usefixtures("credentials")
+async def test_catch_up_waits_for_start(
+    hass: HomeAssistant,
+    google: FakeGoogle,
+    config_entry: MockConfigEntry,
+    events: list[Event],
+) -> None:
+    """Mail found while Home Assistant starts is announced once every integration is up."""
+    hass.set_state(CoreState.not_running)
+    config_entry.add_to_hass(hass)
+    hass.config_entries.async_update_entry(
+        config_entry,
+        data={**config_entry.data, CONF_HISTORY_ID: str(google.history_id)},
+    )
+    google.add_message("While stopped")
+    await _setup(hass, config_entry)
+    assert config_entry.state is ConfigEntryState.LOADED
+    assert not events
+
+    hass.set_state(CoreState.running)
+    hass.bus.async_fire(EVENT_HOMEASSISTANT_STARTED)
+    await hass.async_block_till_done()
+    assert [event.data["subject"] for event in events] == ["While stopped"]
 
 
 @pytest.mark.usefixtures("credentials", "google")

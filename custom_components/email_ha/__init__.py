@@ -20,6 +20,7 @@ from homeassistant.helpers.config_entry_oauth2_flow import (
     async_get_config_entry_implementation,
 )
 from homeassistant.helpers.event import async_track_time_interval
+from homeassistant.helpers.start import async_at_started
 from homeassistant.helpers.typing import ConfigType
 
 from .api import (
@@ -123,8 +124,9 @@ async def async_setup_entry(hass: HomeAssistant, entry: EmailConfigEntry) -> Non
     )
     entry.async_on_unload(coordinator.async_save_history)
     await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
-    # The first refresh's catch-up ran before the event entity existed.
-    coordinator.async_release_held_emails()
+    # The first refresh's catch-up ran before the event entity, and before the
+    # integrations that depend on this one, could listen; announce it once started.
+    entry.async_on_unload(async_at_started(hass, coordinator.async_release_held_emails))
 
 
 async def async_unload_entry(hass: HomeAssistant, entry: EmailConfigEntry) -> None:
