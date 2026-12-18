@@ -17,9 +17,11 @@ mailbox and, if you allow it, mark mail read, archive it, label it or bin it.
 > [!NOTE]
 > **AI assistance:** I'm a programmer; this project is built with AI (Claude, via Claude Code) for implementation, code review, and QA — under human direction, guided by my [`ha-integration`](https://github.com/PineappleEmperor/ha-skills) skill. Architecture and final review are mine; every change is human-reviewed before it merges.
 
-[![Open your Home Assistant instance and open a repository inside the Home Assistant Community Store.](https://my.home-assistant.io/badges/marketplace_repository.svg)](https://my.home-assistant.io/redirect/marketplace_repository/?owner=PineappleEmperor&repository=email-ha&category=integration)
+<!-- ha-marketplace:exclude-start -->
+[![Open your Home Assistant instance and open this repository in the Home Assistant Marketplace.](https://my.home-assistant.io/badges/marketplace_repository.svg)](https://my.home-assistant.io/redirect/marketplace_repository/?owner=PineappleEmperor&repository=email-ha&category=integration)
 
 [![Open your Home Assistant instance and start setting up a new integration.](https://my.home-assistant.io/badges/config_flow_start.svg)](https://my.home-assistant.io/redirect/config_flow_start/?domain=email_ha)
+<!-- ha-marketplace:exclude-end -->
 
 ---
 
@@ -76,16 +78,18 @@ inside its free tier.
 
 ---
 
+<!-- ha-marketplace:exclude-start -->
 ## Installation
 
 1. Open the repository in your Home Assistant with the first button above, or add `https://github.com/PineappleEmperor/email-ha` as a custom repository of type **Integration**.
 2. Install **Email HA** and restart Home Assistant.
 
 ---
+<!-- ha-marketplace:exclude-end -->
 
 ## Configuration
 
-1. Go to **Settings → Devices & services → Add integration** and search for **Email HA**, or use the second button above.
+1. Go to **Settings → Devices & services → Add integration** and search for **Email HA**.
 2. Enter the Client ID and Client Secret when asked for application credentials.
 3. Choose the access level, then sign in with Google. Google warns that the app is not
    verified, because it is your own: choose **Advanced**, then continue.
