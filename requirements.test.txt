@@ -13,6 +13,7 @@ pytest-homeassistant==2026.11.1
 
 # Add integration-specific test deps below (e.g. a fake transport, respx,
 # freezegun beyond what the plugin already pins).
+aioimaplib==2.0.3
 
 # --- Panel integrations only -------------------------------------------------
 # A panel declares `frontend` in manifest.json `dependencies`, and the frontend
