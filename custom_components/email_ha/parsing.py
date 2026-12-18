@@ -200,18 +200,10 @@ def parse_email_bytes(
     message_id: str,
     include_full_body: bool = False,
     include_attachments: bool = False,
+    internal_date: str | None = None,
 ) -> dict[str, Any]:
     """Parse raw email bytes into a structured dictionary."""
     msg = email.message_from_bytes(raw)
-
-    date_str = msg.get("Date", "")
-    date_iso: str | None = None
-    if date_str:
-        try:
-            date_iso = parsedate_to_datetime(date_str).isoformat()
-        except TypeError, ValueError, IndexError:
-            date_iso = date_str
-
     sender_name, sender_email = parseaddr(_decode_header_value(msg.get("From", "")))
 
     result: dict[str, Any] = {
@@ -219,7 +211,7 @@ def parse_email_bytes(
         "subject": _decode_header_value(msg.get("Subject")),
         "sender_name": sender_name,
         "sender_email": sender_email,
-        "date": date_iso,
+        "date": _date_iso(str(msg.get("Date", "")), internal_date),
     }
     if include_full_body:
         body_text = _get_text_body(msg, None).strip()
@@ -238,12 +230,17 @@ def parse_email_bytes(
 
 
 def _date_iso(date_header: str, internal_date: str | None) -> str | None:
-    """Return the Date header as ISO 8601, else Gmail's received time."""
+    """Return the Date header in UTC as ISO 8601, else Gmail's received time."""
     if date_header:
         try:
-            return parsedate_to_datetime(date_header).isoformat()
+            sent = parsedate_to_datetime(date_header)
         except TypeError, ValueError, IndexError:
-            return date_header
+            pass
+        else:
+            # A "-0000" zone parses naive; RFC 5322 reads it as UTC with no local zone.
+            if sent.tzinfo is None:
+                sent = sent.replace(tzinfo=UTC)
+            return sent.astimezone(UTC).isoformat()
     if internal_date:
         return datetime.fromtimestamp(int(internal_date) / 1000, UTC).isoformat()
     return None
@@ -278,6 +275,7 @@ def parse_raw(
         message["id"],
         include_full_body=include_full_body,
         include_attachments=include_attachments,
+        internal_date=message.get("internalDate"),
     )
     return {
         **parsed,

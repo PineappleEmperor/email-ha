@@ -3,6 +3,8 @@
 import base64
 from email.message import EmailMessage
 
+import pytest
+
 from custom_components.email_ha.parsing import (
     parse_email_bytes,
     parse_metadata,
@@ -55,10 +57,28 @@ def test_attachments_extracted() -> None:
     ]
 
 
-def test_bad_date_kept_as_text() -> None:
-    """A date that does not parse is passed through as written."""
+@pytest.mark.parametrize(
+    ("header", "expected"),
+    [
+        ("Sun, 15 Nov 2026 11:30:00 +0130", "2026-11-15T10:00:00+00:00"),
+        ("Sun, 15 Nov 2026 05:00:00 -0500", "2026-11-15T10:00:00+00:00"),
+        ("Sun, 15 Nov 2026 10:00:00 -0000", "2026-11-15T10:00:00+00:00"),
+    ],
+)
+def test_date_in_utc(header: str, expected: str) -> None:
+    """The Date header comes back in UTC, whatever zone the sender wrote."""
+    raw = f"Subject: Odd\r\nDate: {header}\r\n\r\nx\r\n".encode()
+    assert parse_email_bytes(raw, "m1")["date"] == expected
+
+
+def test_bad_date_falls_back_to_received_time() -> None:
+    """A date that does not parse gives way to Gmail's received time, or None."""
     raw = b"Subject: Odd\r\nDate: not a date\r\n\r\nx\r\n"
-    assert parse_email_bytes(raw, "m1")["date"] == "not a date"
+    assert parse_email_bytes(raw, "m1")["date"] is None
+    assert (
+        parse_email_bytes(raw, "m1", internal_date="1794000000000")["date"]
+        == "2026-11-06T21:20:00+00:00"
+    )
 
 
 def test_single_part_html_body() -> None:
