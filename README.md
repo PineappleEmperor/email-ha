@@ -208,7 +208,7 @@ response_variable: result
 | `page_token` | The `next_page_token` of an earlier response, to return the page after it. Keep the same `query`, `label` and `max_results`. |
 | `message_id` | Return just these emails, one ID or a list, in the order given. An ID with no message behind it is left out, not an error. Cannot be combined with `query`, `label` or `page_token`. |
 | `include_full_body` | Also return `body_text`, `body_html` and `body_text_derived_from_html`. When an email has no plain-text part, `body_text` is a lossy, tag-stripped copy of the HTML and `body_text_derived_from_html` is `true`. |
-| `include_attachments` | Also return `attachments`, base64-encoded, with filename, content type and size. |
+| `include_attachments` | Also return `attachments`, each with `filename`, `content_type`, `charset`, `size` and `data` (base64). An invite's inline calendar part counts as one, named `invite.ics` when it has no name of its own. |
 
 `result.emails` holds `message_id`, `thread_id`, `subject`, `sender_name`,
 `sender_email`, `date`, `snippet` and `label_ids` for each email, with `date` as in the

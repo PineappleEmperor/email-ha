@@ -51,10 +51,29 @@ def test_attachments_extracted() -> None:
         {
             "filename": "bill.pdf",
             "content_type": "application/pdf",
+            "charset": None,
             "size": 7,
             "data": "UERGREFUQQ==",
         }
     ]
+
+
+def test_inline_calendar_returned_as_attachment() -> None:
+    """An invite's inline calendar part comes back as an attachment, with its charset."""
+    ics = "BEGIN:VCALENDAR\r\nMETHOD:REQUEST\r\nSUMMARY:Vet visit\r\nEND:VCALENDAR\r\n"
+    msg = EmailMessage()
+    msg["Subject"] = "Invitation"
+    msg.set_content("You are invited")
+    msg.add_alternative(ics, subtype="calendar", params={"method": "REQUEST"})
+    parsed = parse_email_bytes(
+        msg.as_bytes(), "m1", include_full_body=True, include_attachments=True
+    )
+    assert parsed["body_text"] == "You are invited"
+    [invite] = parsed["attachments"]
+    assert invite["filename"] == "invite.ics"
+    assert invite["content_type"] == "text/calendar"
+    assert invite["charset"] == "utf-8"
+    assert "SUMMARY:Vet visit" in base64.b64decode(invite["data"]).decode()
 
 
 @pytest.mark.parametrize(

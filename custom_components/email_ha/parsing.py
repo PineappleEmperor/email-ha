@@ -167,13 +167,15 @@ def _html_to_text(html: str) -> str:
 
 
 def _get_attachments(msg: Message) -> list[dict[str, Any]]:
-    """Extract attachments from an email as base64-encoded data with metadata."""
+    """Extract attachments, and inline calendar invites, as base64 with metadata."""
     attachments: list[dict[str, Any]] = []
     for part in msg.walk():
         if part.get_content_maintype() == "multipart":
             continue
         content_disposition = str(part.get("Content-Disposition", ""))
-        if "attachment" not in content_disposition:
+        # Invites usually carry their calendar inline, with no disposition at all.
+        calendar = part.get_content_type() == "text/calendar"
+        if "attachment" not in content_disposition and not calendar:
             continue
         try:
             payload = part.get_payload(decode=True)
@@ -184,10 +186,12 @@ def _get_attachments(msg: Message) -> list[dict[str, Any]]:
             continue
         if not isinstance(payload, bytes):
             continue
+        default_name = "invite.ics" if calendar else "attachment"
         attachments.append(
             {
-                "filename": _decode_header_value(part.get_filename() or "attachment"),
+                "filename": _decode_header_value(part.get_filename() or default_name),
                 "content_type": part.get_content_type(),
+                "charset": part.get_content_charset(),
                 "size": len(payload),
                 "data": base64.b64encode(payload).decode("ascii"),
             }
