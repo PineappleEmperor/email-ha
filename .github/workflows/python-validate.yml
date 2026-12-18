@@ -1,0 +1,13 @@
+name: Python Validate
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  validate:
+    uses: PineappleEmperor/ha-integration-ci/.github/workflows/python-validate.yml@bcddae220da39aefd8928da048d935b791b24a86 # v5.0.1

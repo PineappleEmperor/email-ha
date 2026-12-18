@@ -1,58 +1,267 @@
 {
   "config": {
+    "abort": {
+      "already_configured": "This Gmail account is already configured.",
+      "cannot_connect": "Could not reach Gmail. Check the connection, then try again.",
+      "gmail_api_disabled": "The Gmail API is not enabled in your Google Cloud project. Enable it, then try again.",
+      "wrong_account": "You signed in with a different Google account from the one this entry is for."
+    },
+    "error": {
+      "cannot_connect": "Could not reach Google. Check the connection, then try again.",
+      "gmail_api_disabled": "The Gmail API is not enabled in this project.",
+      "permission_denied": "Your Google account cannot manage Pub/Sub in this project.",
+      "project_not_found": "No Google Cloud project has this ID.",
+      "pubsub_api_disabled": "The Cloud Pub/Sub API is not enabled in this project.",
+      "watch_failed": "Gmail could not publish to this project's topic. The project must be the one that holds your OAuth client."
+    },
     "step": {
-      "user": {
-        "title": "Set up Gmail IMAP",
-        "description": "Enter your Gmail address. You will be redirected to Google to authorise access.\n\nBefore continuing, ensure IMAP is enabled in your Gmail settings and you have configured an OAuth2 application with the Gmail IMAP scope.",
-        "data": {
-          "email": "Gmail address"
-        }
-      },
       "auth": {
-        "title": "Authorise with Google",
-        "description": "Click the link below to grant Home Assistant access to your Gmail via IMAP."
+        "title": "Sign in with Google"
       },
-      "settings": {
-        "title": "Mailbox settings",
-        "description": "Choose which folder to monitor and how often to poll.",
+      "project": {
         "data": {
-          "folder": "IMAP folder",
-          "scan_interval": "Poll interval (seconds)"
-        }
+          "label": "Label",
+          "project_id": "Project ID"
+        },
+        "data_description": {
+          "label": "The label the sensors and the new-email event watch.",
+          "project_id": "The ID of the Google Cloud project that holds your OAuth client, with the Gmail API and the Cloud Pub/Sub API enabled. The integration creates its own topic and subscription there."
+        },
+        "description": "Signed in as {email}. Name the project Gmail should publish its notifications through, and the label to watch.",
+        "title": "Google Cloud project"
       },
       "reauth_confirm": {
-        "title": "Re-authenticate with Google",
-        "description": "Your Gmail authorisation has expired or been revoked. Click Submit to re-authenticate with Google."
-      }
-    },
-    "abort": {
-      "already_configured": "This Gmail address is already configured.",
-      "reauth_successful": "Re-authentication was successful.",
-      "missing_credentials": "No application credentials found. Add them under Settings → Devices & Services → ⋮ → Application Credentials.",
-      "oauth_error": "An OAuth2 error occurred. Check that your OAuth2 client ID and secret are correct under Settings → Devices & Services → ⋮ → Application Credentials.",
-      "oauth_unauthorized": "Google rejected the authorisation. Ensure your OAuth2 app has the Gmail IMAP scope and your account is added as a test user.",
-      "oauth_failed": "Could not obtain an OAuth2 token. Try removing and re-adding the application credentials, then set up again."
-    }
-  },
-  "options": {
-    "step": {
-      "init": {
-        "title": "Gmail IMAP options",
         "data": {
-          "folder": "IMAP folder",
-          "scan_interval": "Poll interval (seconds)"
-        }
+          "access": "Access"
+        },
+        "data_description": {
+          "access": "Read only lets the integration read your mail. Read and modify also lets its actions mark messages read, archive them, label them and move them to the trash."
+        },
+        "description": "Google refused the stored sign-in, or this version needs more access than it was given. Choose the access level, then sign in.",
+        "title": "Sign in with Google again"
+      },
+      "reconfigure": {
+        "data": {
+          "access": "Access"
+        },
+        "data_description": {
+          "access": "Read only lets the integration read your mail. Read and modify also lets its actions mark messages read, archive them, label them and move them to the trash."
+        },
+        "description": "Choose the access level, then sign in again. The next step asks for the project.",
+        "title": "Change access or project"
+      },
+      "user": {
+        "data": {
+          "access": "Access"
+        },
+        "data_description": {
+          "access": "Read only lets the integration read your mail. Read and modify also lets its actions mark messages read, archive them, label them and move them to the trash."
+        },
+        "description": "Choose how much the integration may do with your mail. You will then sign in with Google.",
+        "title": "Set up Gmail"
       }
     }
   },
   "entity": {
+    "event": {
+      "new_email": {
+        "name": "New email",
+        "state_attributes": {
+          "event_type": {
+            "state": {
+              "new_email": "New email"
+            }
+          }
+        }
+      }
+    },
     "sensor": {
-      "unread_count": {
-        "name": "Unread count"
+      "folders": {
+        "name": "Labels"
       },
       "last_email": {
         "name": "Last email"
+      },
+      "total_count": {
+        "name": "Total count"
+      },
+      "unread_count": {
+        "name": "Unread count"
       }
+    }
+  },
+  "exceptions": {
+    "account_not_loaded": {
+      "message": "The device {device_id} is not a loaded Email HA account."
+    },
+    "account_required": {
+      "message": "More than one account is configured, or none is loaded: choose an account."
+    },
+    "api_disabled": {
+      "message": "A Google API this integration needs is not enabled in the project: {error}"
+    },
+    "api_error": {
+      "message": "The Gmail API call failed: {error}"
+    },
+    "auth_failed": {
+      "message": "Google refused the stored sign-in. Sign in again from the integration page."
+    },
+    "label_not_found": {
+      "message": "The account has no label named {label}."
+    },
+    "message_id_exclusive": {
+      "message": "Message IDs name the emails to return, so they cannot be combined with a query, a label or a page token."
+    },
+    "notifications_failed": {
+      "message": "Could not set up Gmail's notifications: {error}"
+    },
+    "read_only_account": {
+      "message": "This account was signed in read only. Reconfigure it with read and modify access to change messages."
+    },
+    "upgrade_required": {
+      "message": "Email HA 2.0 reads Gmail through the Gmail API and Cloud Pub/Sub. Sign in again to grant that access and name your Google Cloud project."
+    }
+  },
+  "options": {
+    "abort": {
+      "not_loaded": "The account is not loaded, so its labels cannot be read. Fix the error shown on the integration page first."
+    },
+    "step": {
+      "init": {
+        "data": {
+          "label": "Label"
+        },
+        "data_description": {
+          "label": "The label the sensors and the new-email event watch."
+        },
+        "title": "Gmail options"
+      }
+    }
+  },
+  "selector": {
+    "access": {
+      "options": {
+        "modify": "Read and modify",
+        "read_only": "Read only"
+      }
+    }
+  },
+  "services": {
+    "archive": {
+      "description": "Removes messages from the inbox. Needs read and modify access.",
+      "fields": {
+        "device_id": {
+          "description": "The Gmail account to use. Needed only when more than one is configured.",
+          "name": "Account"
+        },
+        "message_id": {
+          "description": "The Gmail message IDs to change, as the event, the Last email sensor and the query action give them.",
+          "name": "Message IDs"
+        }
+      },
+      "name": "Archive"
+    },
+    "mark_read": {
+      "description": "Marks messages as read. Needs read and modify access.",
+      "fields": {
+        "device_id": {
+          "description": "The Gmail account to use. Needed only when more than one is configured.",
+          "name": "Account"
+        },
+        "message_id": {
+          "description": "The Gmail message IDs to change, as the event, the Last email sensor and the query action give them.",
+          "name": "Message IDs"
+        }
+      },
+      "name": "Mark read"
+    },
+    "mark_unread": {
+      "description": "Marks messages as unread. Needs read and modify access.",
+      "fields": {
+        "device_id": {
+          "description": "The Gmail account to use. Needed only when more than one is configured.",
+          "name": "Account"
+        },
+        "message_id": {
+          "description": "The Gmail message IDs to change, as the event, the Last email sensor and the query action give them.",
+          "name": "Message IDs"
+        }
+      },
+      "name": "Mark unread"
+    },
+    "modify_labels": {
+      "description": "Adds and removes labels on messages. Needs read and modify access.",
+      "fields": {
+        "add_labels": {
+          "description": "Labels to add, by name or ID.",
+          "name": "Labels to add"
+        },
+        "device_id": {
+          "description": "The Gmail account to use. Needed only when more than one is configured.",
+          "name": "Account"
+        },
+        "message_id": {
+          "description": "The Gmail message IDs to change, as the event, the Last email sensor and the query action give them.",
+          "name": "Message IDs"
+        },
+        "remove_labels": {
+          "description": "Labels to remove, by name or ID.",
+          "name": "Labels to remove"
+        }
+      },
+      "name": "Change labels"
+    },
+    "query_emails": {
+      "description": "Searches the mailbox with Gmail's search syntax and returns the matching emails, newest first, as the action's response.",
+      "fields": {
+        "device_id": {
+          "description": "The Gmail account to use. Needed only when more than one is configured.",
+          "name": "Account"
+        },
+        "include_attachments": {
+          "description": "Return each attachment base64-encoded, with its filename, content type and size. Responses can be large.",
+          "name": "Include attachments"
+        },
+        "include_full_body": {
+          "description": "Return the whole plain-text and HTML body of each email.",
+          "name": "Include full body"
+        },
+        "label": {
+          "description": "Limit the search to one label, by name or ID.",
+          "name": "Label"
+        },
+        "max_results": {
+          "description": "The most emails to return in one page.",
+          "name": "Maximum results"
+        },
+        "message_id": {
+          "description": "Return just these emails, by the Gmail message IDs the new-email event and the Last email sensor give. A message that no longer exists is left out. Cannot be combined with a query, a label or a page token.",
+          "name": "Message IDs"
+        },
+        "page_token": {
+          "description": "The next_page_token from an earlier response, to return the page after it. Use the same query, label and maximum.",
+          "name": "Page token"
+        },
+        "query": {
+          "description": "A Gmail search, as typed in Gmail's search box, such as is:unread from:alerts@example.com newer_than:2d.",
+          "name": "Query"
+        }
+      },
+      "name": "Query emails"
+    },
+    "trash": {
+      "description": "Moves messages to the trash. Needs read and modify access.",
+      "fields": {
+        "device_id": {
+          "description": "The Gmail account to use. Needed only when more than one is configured.",
+          "name": "Account"
+        },
+        "message_id": {
+          "description": "The Gmail message IDs to change, as the event, the Last email sensor and the query action give them.",
+          "name": "Message IDs"
+        }
+      },
+      "name": "Move to trash"
     }
   }
 }

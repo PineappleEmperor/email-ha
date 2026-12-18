@@ -1,0 +1,84 @@
+rules:
+  # Bronze
+  action-setup: done
+  appropriate-polling: done
+  brands: done
+  common-modules: done
+  config-flow-test-coverage: done
+  config-flow: done
+  dependency-transparency: done
+  docs-actions: done
+  docs-high-level-description: done
+  docs-installation-instructions: done
+  docs-removal-instructions: done
+  docs-triggers:
+    status: exempt
+    comment: The integration provides no trigger platform; its event is documented under docs-actions.
+  docs-conditions:
+    status: exempt
+    comment: The integration provides no condition platform.
+  entity-event-setup: done
+  entity-unique-id: done
+  has-entity-name: done
+  runtime-data: done
+  test-before-configure: done
+  test-before-setup: done
+  unique-config-entry: done
+
+  # Silver
+  config-entry-unloading: done
+  log-when-unavailable: done
+  entity-unavailable: done
+  action-exceptions: done
+  reauthentication-flow: done
+  parallel-updates: done
+  test-coverage: done
+  integration-owner: done
+  docs-installation-parameters: done
+  docs-configuration-parameters: done
+
+  # Gold
+  entity-translations: done
+  entity-device-class:
+    status: exempt
+    comment: >-
+      Message and label counts and a subject have no sensor device class, and a new
+      email is none of the event device classes (doorbell, button, motion).
+  devices: done
+  entity-category: todo
+  entity-disabled-by-default: todo
+  discovery:
+    status: exempt
+    comment: A Gmail account has nothing to discover on the network.
+  stale-devices:
+    status: exempt
+    comment: One device per config entry, removed with it.
+  diagnostics: done
+  exception-translations: done
+  icon-translations: done
+  reconfiguration-flow: done
+  dynamic-devices:
+    status: exempt
+    comment: One device per config entry.
+  discovery-update-info:
+    status: exempt
+    comment: The integration has no discovery.
+  repair-issues:
+    status: exempt
+    comment: The only user action needed, signing in again, is the reauth flow.
+  docs-use-cases: done
+  docs-supported-devices:
+    status: exempt
+    comment: A Gmail account is a service, not a device.
+  docs-supported-functions: done
+  docs-data-update: done
+  docs-known-limitations: done
+  docs-troubleshooting: done
+  docs-examples: done
+
+  # Platinum
+  async-dependency:
+    status: exempt
+    comment: The integration has no external dependency; it calls Google's REST APIs itself.
+  inject-websession: done
+  strict-typing: done

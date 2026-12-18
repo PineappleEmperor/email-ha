@@ -1,64 +1,42 @@
 name-template: 'v$RESOLVED_VERSION'
 tag-template: 'v$RESOLVED_VERSION'
+# What these rules mean, and the vocabulary they must stay in step with, is README.md.
+# Title rules only; the breaking `!` rule must precede `feature`.
 autolabeler:
-
-  - label: "!feature"
+  - label: "xfeat"
     title:
-      - '/^(feat|fix|chore|docs|refactor|perf|test|build|ci|style|revert)(\(.+\))?!:/i'
-
+      - '/^\w+(\(.+\))?!:/'
   - label: "chore"
-    branch:
-      - '/^(chore|docs?)\/.+/'
     title:
-      - '/^(chore|docs).*/i'
+      - '/^(chore|docs|refactor|perf|test|build|ci|style)(\(.+\))?:/i'
   - label: "fix"
-    branch:
-      - '/^fix\/.+/'
     title:
-      - '/^fix.*/i'
+      - '/^fix(\(.+\))?:/i'
   - label: "feature"
-    branch:
-      - '/^(feature|feat)\/.+/'
     title:
-      - '/^(feat|feature).*/i'
+      - '/^feat(\(.+\))?:/i'
+# One category per label the autolabeler writes; no aliases, no bump-only labels.
 categories:
-  - title: '🚨 Breaking Change'
-    labels:
-      - '!feature'
-      - 'major'
+  - title: '🚨 Breaking Changes'
+    semver-increment: major
+    when:
+      labels:
+        - 'xfeat'
   - title: '🚀 Features'
-    labels:
-      - 'feat'
-      - 'feature'
-      - 'enhancement'
+    semver-increment: minor
+    when:
+      labels:
+        - 'feature'
   - title: '🔧 Fixes'
-    labels:
-      - 'fix'
-      - 'bugfix'
-      - 'bug'
+    semver-increment: patch
+    when:
+      labels:
+        - 'fix'
   - title: '🧰 Maintenance'
-    label: 'chore'
-change-template: "- $TITLE @$AUTHOR (#$NUMBER)\n$BODY"
-change-title-escapes: '\<*_&' # You can add # and @ to disable mentions, and add ` to disable code blocks.
-version-resolver:
-  major:
-    labels:
-      - 'major'
-      - '!feature'
-  minor:
-    labels:
-      - 'feat'
-      - 'feature'
-      - 'minor'
-  patch:
-    labels:
-      - 'patch'
-      - 'fix'
-      - 'chore'
-      - 'bugfix'
-      - 'bug'
-  default: patch
+    semver-increment: patch
+    when:
+      labels:
+        - 'chore'
+# Placeholder until release_notes.py writes the body over it.
 template: |
-  ## Changes
-
-  $CHANGES
+  _Release notes were not generated._

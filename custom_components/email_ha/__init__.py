@@ -1,179 +1,189 @@
-"""Email IMAP integration for Home Assistant."""
-from __future__ import annotations
+"""The Email HA integration: a Gmail account through the Gmail API and Cloud Pub/Sub."""
 
+from datetime import timedelta
 import logging
-from typing import Any
 
-import voluptuous as vol
-
+from aiohttp import ClientError
+from homeassistant.components import webhook
 from homeassistant.config_entries import ConfigEntry
-from homeassistant.const import Platform
-from homeassistant.core import HomeAssistant, ServiceCall, SupportsResponse
-from homeassistant.exceptions import ConfigEntryAuthFailed, ConfigEntryNotReady, ServiceValidationError
+from homeassistant.const import CONF_WEBHOOK_ID, Platform
+from homeassistant.core import HomeAssistant
+from homeassistant.exceptions import (
+    ConfigEntryAuthFailed,
+    ConfigEntryNotReady,
+    HomeAssistantError,
+)
 from homeassistant.helpers import config_validation as cv
+from homeassistant.helpers.aiohttp_client import async_get_clientsession
 from homeassistant.helpers.config_entry_oauth2_flow import (
     OAuth2Session,
     async_get_config_entry_implementation,
 )
+from homeassistant.helpers.event import async_track_time_interval
+from homeassistant.helpers.start import async_at_started
+from homeassistant.helpers.typing import ConfigType
 
-from .const import (
-    CONF_EMAIL,
-    CONF_FOLDER,
-    CONF_SCAN_INTERVAL,
-    DEFAULT_FOLDER,
-    DEFAULT_SCAN_INTERVAL,
-    DOMAIN,
-    GMAIL_IMAP_HOST,
-    GMAIL_IMAP_PORT,
-    PLATFORMS,
-    SERVICE_ATTR_FOLDER,
-    SERVICE_ATTR_INCLUDE_ATTACHMENTS,
-    SERVICE_ATTR_INCLUDE_FULL_BODY,
-    SERVICE_ATTR_MAX_RESULTS,
-    SERVICE_ATTR_SEARCH_CRITERIA,
-    SERVICE_QUERY_EMAILS,
+from .api import (
+    ApiAuthError,
+    ApiError,
+    GmailClient,
+    PubSubClient,
+    TokenGetter,
+    resource_names,
 )
-from .coordinator import EmailDataUpdateCoordinator
-from .imap_client import ImapAuthError, ImapClient
+from .const import (
+    ACCESS_MODIFY,
+    ACCESS_READ_ONLY,
+    CONF_ACCESS,
+    CONF_DELIVERY,
+    CONF_LABEL,
+    CONF_PROJECT_ID,
+    DEFAULT_LABEL,
+    DELIVERY_CLOUDHOOK,
+    DOMAIN,
+    IMAP_FOLDER_LABELS,
+    SCOPE_PUBSUB,
+    SCOPES,
+    WATCH_RENEW_INTERVAL,
+)
+from .coordinator import EmailConfigEntry, GmailCoordinator
+from .push import async_setup_delivery
+from .services import async_setup_services
 
 _LOGGER = logging.getLogger(__name__)
 
-QUERY_EMAILS_SCHEMA = vol.Schema(
-    {
-        vol.Optional("config_entry_id"): cv.string,
-        vol.Optional(SERVICE_ATTR_FOLDER, default=DEFAULT_FOLDER): cv.string,
-        vol.Optional(SERVICE_ATTR_SEARCH_CRITERIA, default="ALL"): cv.string,
-        vol.Optional(SERVICE_ATTR_MAX_RESULTS, default=50): vol.All(
-            vol.Coerce(int), vol.Range(min=1, max=200)
-        ),
-        vol.Optional(SERVICE_ATTR_INCLUDE_FULL_BODY, default=False): cv.boolean,
-        vol.Optional(SERVICE_ATTR_INCLUDE_ATTACHMENTS, default=False): cv.boolean,
-    }
-)
+PLATFORMS = [Platform.EVENT, Platform.SENSOR]
+
+CONFIG_SCHEMA = cv.config_entry_only_config_schema(DOMAIN)
+
+# The scope 1.x asked for, which covers every Gmail API call.
+SCOPE_FULL_MAIL = "https://mail.google.com/"
 
 
-async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
-    """Set up Email IMAP from a config entry."""
-    implementation = await async_get_config_entry_implementation(hass, entry)
-    oauth_session = OAuth2Session(hass, entry, implementation)
-
-    coordinator = EmailDataUpdateCoordinator(
-        hass=hass,
-        oauth_session=oauth_session,
-        email_address=entry.data[CONF_EMAIL],
-        imap_host=GMAIL_IMAP_HOST,
-        imap_port=GMAIL_IMAP_PORT,
-        folder=entry.data.get(CONF_FOLDER, DEFAULT_FOLDER),
-        scan_interval=entry.data.get(CONF_SCAN_INTERVAL, DEFAULT_SCAN_INTERVAL),
-    )
-
-    try:
-        await coordinator.async_config_entry_first_refresh()
-    except ConfigEntryAuthFailed:
-        raise
-    except Exception as err:
-        _LOGGER.warning("Initial email fetch failed: %s: %s", type(err).__name__, err)
-        raise ConfigEntryNotReady(f"Initial email fetch failed: {type(err).__name__}: {err}") from err
-
-    hass.data.setdefault(DOMAIN, {})[entry.entry_id] = coordinator
-
-    await hass.config_entries.async_forward_entry_setups(
-        entry, [Platform(p) for p in PLATFORMS]
-    )
-
-    _register_services(hass)
-    entry.async_on_unload(entry.add_update_listener(_async_update_listener))
-    coordinator.start_idle()
-    entry.async_on_unload(coordinator.stop_idle)
-
+async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
+    """Register the integration's actions."""
+    async_setup_services(hass)
     return True
 
 
-async def async_unload_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
-    """Unload a config entry."""
-    unloaded = await hass.config_entries.async_unload_platforms(
-        entry, [Platform(p) for p in PLATFORMS]
+def token_getter(session: OAuth2Session) -> TokenGetter:
+    """Return a coroutine giving the session's access token, refreshed when due."""
+
+    async def _token() -> str:
+        await session.async_ensure_token_valid()
+        return str(session.token["access_token"])
+
+    return _token
+
+
+def _has_scopes(entry: ConfigEntry) -> bool:
+    """Return whether the stored token was granted every scope this version needs."""
+    granted = entry.data["token"].get("scope")
+    if granted is None:
+        return True
+    scopes = set(str(granted).split())
+    gmail_scope = SCOPES[entry.data.get(CONF_ACCESS, ACCESS_READ_ONLY)][0]
+    gmail_ok = bool(scopes & {gmail_scope, SCOPES[ACCESS_MODIFY][0], SCOPE_FULL_MAIL})
+    return gmail_ok and SCOPE_PUBSUB in scopes
+
+
+async def async_setup_entry(hass: HomeAssistant, entry: EmailConfigEntry) -> None:
+    """Read the mailbox, start notifications, then add the sensors."""
+    if CONF_PROJECT_ID not in entry.data or not _has_scopes(entry):
+        raise ConfigEntryAuthFailed(
+            translation_domain=DOMAIN, translation_key="upgrade_required"
+        )
+    implementation = await async_get_config_entry_implementation(hass, entry)
+    token = token_getter(OAuth2Session(hass, entry, implementation))
+    websession = async_get_clientsession(hass)
+    coordinator = GmailCoordinator(
+        hass,
+        entry,
+        GmailClient(websession, token),
+        PubSubClient(websession, token, entry.data[CONF_PROJECT_ID]),
     )
-    if unloaded:
-        hass.data[DOMAIN].pop(entry.entry_id, None)
+    await coordinator.async_config_entry_first_refresh()
+    entry.runtime_data = coordinator
+    try:
+        await async_setup_delivery(hass, entry)
+        await coordinator.async_watch()
+    except ApiAuthError as err:
+        raise ConfigEntryAuthFailed(
+            translation_domain=DOMAIN, translation_key="auth_failed"
+        ) from err
+    except (ApiError, ClientError, TimeoutError) as err:
+        raise ConfigEntryNotReady(
+            translation_domain=DOMAIN,
+            translation_key="notifications_failed",
+            translation_placeholders={"error": str(err)},
+        ) from err
+    entry.async_on_unload(
+        async_track_time_interval(
+            hass, coordinator.async_renew_watch, timedelta(seconds=WATCH_RENEW_INTERVAL)
+        )
+    )
+    entry.async_on_unload(coordinator.async_save_history)
+    await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
+    # The first refresh's catch-up ran before the event entity, and before the
+    # integrations that depend on this one, could listen; announce it once started.
+    entry.async_on_unload(async_at_started(hass, coordinator.async_release_held_emails))
 
-    if not hass.data.get(DOMAIN):
-        hass.services.async_remove(DOMAIN, SERVICE_QUERY_EMAILS)
 
-    return unloaded
-
-
-async def _async_update_listener(hass: HomeAssistant, entry: ConfigEntry) -> None:
-    """Reload entry when user-facing config changes (not on token refresh)."""
-    coordinator: EmailDataUpdateCoordinator = hass.data[DOMAIN][entry.entry_id]
-    if (
-        entry.data.get(CONF_FOLDER) != coordinator.folder
-        or entry.data.get(CONF_SCAN_INTERVAL) != coordinator.scan_interval
-    ):
-        await hass.config_entries.async_reload(entry.entry_id)
+async def async_unload_entry(hass: HomeAssistant, entry: EmailConfigEntry) -> None:
+    """Unload the sensors; the entry stops its own webhook, pull task and timer."""
+    await hass.config_entries.async_unload_platforms_or_raise(entry, PLATFORMS)
 
 
-def _register_services(hass: HomeAssistant) -> None:
-    """Register integration-level services (idempotent)."""
-    if hass.services.has_service(DOMAIN, SERVICE_QUERY_EMAILS):
+async def async_migrate_entry(hass: HomeAssistant, entry: ConfigEntry) -> None:
+    """Bring a 1.x IMAP entry to the Gmail API's version 2."""
+    if entry.version > 1:
         return
-
-    async def handle_query_emails(call: ServiceCall) -> dict[str, Any]:
-        """Query emails from any configured account."""
-        configured: dict = hass.data.get(DOMAIN, {})
-        entry_id: str | None = call.data.get("config_entry_id")
-        if entry_id is None:
-            if len(configured) == 1:
-                entry_id = next(iter(configured))
-            else:
-                raise ServiceValidationError(
-                    "Multiple email accounts configured — specify an account."
-                )
-        coordinator: EmailDataUpdateCoordinator | None = configured.get(entry_id)
-        if coordinator is None:
-            raise ServiceValidationError(
-                f"No Email IMAP entry with id '{entry_id}'."
-            )
-
-        folder: str = call.data.get(SERVICE_ATTR_FOLDER, DEFAULT_FOLDER)
-        criteria: str = call.data.get(SERVICE_ATTR_SEARCH_CRITERIA, "ALL")
-        max_results: int = call.data.get(SERVICE_ATTR_MAX_RESULTS, 50)
-        include_full_body: bool = call.data.get(SERVICE_ATTR_INCLUDE_FULL_BODY, False)
-        include_attachments: bool = call.data.get(SERVICE_ATTR_INCLUDE_ATTACHMENTS, False)
-
-        try:
-            await coordinator.oauth_session.async_ensure_token_valid()
-        except Exception as err:
-            _LOGGER.warning("Token refresh failed: %s: %s", type(err).__name__, err)
-            raise ServiceValidationError(f"Token refresh failed: {type(err).__name__}: {err}") from err
-
-        token: dict[str, Any] = coordinator.oauth_session.token  # type: ignore[assignment]
-        access_token = str(token["access_token"])
-
-        config_entry = coordinator.config_entry
-        if config_entry is None:
-            raise ServiceValidationError("Config entry not available for this coordinator")
-
-        try:
-            async with ImapClient(GMAIL_IMAP_HOST, GMAIL_IMAP_PORT) as client:
-                await client.connect(config_entry.data[CONF_EMAIL], access_token)
-                emails = await client.search_emails(
-                    folder, criteria, max_results,
-                    include_full_body=include_full_body,
-                    include_attachments=include_attachments,
-                )
-        except ImapAuthError as err:
-            raise ServiceValidationError(f"IMAP authentication error: {err}") from err
-        except Exception as err:
-            _LOGGER.warning("IMAP query failed: %s: %s", type(err).__name__, err)
-            raise ServiceValidationError(f"IMAP query failed: {type(err).__name__}: {err}") from err
-
-        return {"emails": emails}
-
-    hass.services.async_register(
-        DOMAIN,
-        SERVICE_QUERY_EMAILS,
-        handle_query_emails,
-        schema=QUERY_EMAILS_SCHEMA,
-        supports_response=SupportsResponse.ONLY,
+    folder = {**entry.data, **entry.options}.get("folder", DEFAULT_LABEL)
+    data = {
+        key: value
+        for key, value in entry.data.items()
+        if key not in ("folder", "scan_interval")
+    }
+    data[CONF_ACCESS] = ACCESS_READ_ONLY
+    data[CONF_WEBHOOK_ID] = webhook.async_generate_id()
+    hass.config_entries.async_update_entry(
+        entry,
+        data=data,
+        options={CONF_LABEL: IMAP_FOLDER_LABELS.get(folder, folder)},
+        version=2,
+        minor_version=1,
     )
+
+
+async def async_remove_entry(hass: HomeAssistant, entry: ConfigEntry) -> None:
+    """Stop the watch and delete the Pub/Sub resources, as far as Google allows."""
+    webhook_id = entry.data.get(CONF_WEBHOOK_ID)
+    if (
+        webhook_id
+        and entry.data.get(CONF_DELIVERY) == DELIVERY_CLOUDHOOK
+        and "cloud" in hass.config.components
+    ):
+        # Cloud is loaded, so importing it here costs nothing; see push.py.
+        from homeassistant.components import cloud  # noqa: PLC0415
+
+        try:
+            await cloud.async_delete_cloudhook(hass, webhook_id)
+        except HomeAssistantError as err:
+            _LOGGER.warning("Could not delete the cloudhook: %s", err)
+    if CONF_PROJECT_ID not in entry.data:
+        return
+    try:
+        implementation = await async_get_config_entry_implementation(hass, entry)
+        token = token_getter(OAuth2Session(hass, entry, implementation))
+        websession = async_get_clientsession(hass)
+        topic, subscription = resource_names(entry.data["email"])
+        await GmailClient(websession, token).stop()
+        await PubSubClient(websession, token, entry.data[CONF_PROJECT_ID]).delete(
+            subscription, topic
+        )
+    except (ApiError, ClientError, TimeoutError, HomeAssistantError) as err:
+        _LOGGER.warning(
+            "Could not remove the Gmail watch or Pub/Sub resources; delete "
+            "them in the Google Cloud console: %s",
+            err,
+        )

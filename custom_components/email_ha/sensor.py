@@ -1,213 +1,144 @@
-"""Sensor platform for Email IMAP."""
-from __future__ import annotations
+"""Sensors for one Gmail account's watched label."""
 
-from datetime import datetime, timezone
-import logging
+from collections.abc import Callable, Mapping
+from dataclasses import dataclass
+from typing import Any, override
 
-from homeassistant.components.sensor import SensorEntity, SensorStateClass
-from homeassistant.config_entries import ConfigEntry
+from homeassistant.components.sensor import (
+    SensorEntity,
+    SensorEntityDescription,
+    SensorStateClass,
+)
 from homeassistant.core import HomeAssistant
-from homeassistant.helpers.device_registry import DeviceEntryType, DeviceInfo
-from homeassistant.helpers.entity_platform import AddEntitiesCallback
+from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
+from homeassistant.helpers.typing import StateType
 from homeassistant.helpers.update_coordinator import CoordinatorEntity
 
-from .const import (
-    ATTR_DATE,
-    ATTR_FOLDER,
-    ATTR_SENDER_EMAIL,
-    ATTR_SENDER_NAME,
-    ATTR_SUBJECT,
-    ATTR_UID,
-    CONF_EMAIL,
-    CONF_FOLDER,
-    DOMAIN,
-    UNAVAILABLE_AFTER_SECONDS,
-)
-from .coordinator import EmailData, EmailDataUpdateCoordinator
+from .const import ATTR_LABEL, ATTR_MESSAGE_ID
+from .coordinator import EmailConfigEntry, EmailData, GmailCoordinator
 
-_LOGGER = logging.getLogger(__name__)
+PARALLEL_UPDATES = 0
+
+ATTR_SENDER_EMAIL = "sender_email"
+ATTR_SENDER_NAME = "sender_name"
+ATTR_SUBJECT = "subject"
+
+# Home Assistant refuses a state longer than this.
+MAX_STATE_LENGTH = 255
+
+
+def _last_subject(data: EmailData) -> str | None:
+    """Return the newest message's subject, cut to the longest state allowed."""
+    if (latest := data.latest_email) is None:
+        return None
+    return (latest.get(ATTR_SUBJECT) or "(no subject)")[:MAX_STATE_LENGTH]
+
+
+def _last_attributes(data: EmailData, label: str) -> dict[str, Any]:
+    """Describe the newest message and the two before it."""
+    if (latest := data.latest_email) is None:
+        return {}
+    return {
+        ATTR_SENDER_NAME: latest.get(ATTR_SENDER_NAME),
+        ATTR_SENDER_EMAIL: latest.get(ATTR_SENDER_EMAIL),
+        "date": latest.get("date"),
+        ATTR_MESSAGE_ID: latest.get(ATTR_MESSAGE_ID),
+        "thread_id": latest.get("thread_id"),
+        ATTR_LABEL: label,
+        "recent_emails": [
+            {
+                ATTR_SUBJECT: email.get(ATTR_SUBJECT),
+                ATTR_SENDER_NAME: email.get(ATTR_SENDER_NAME),
+                ATTR_SENDER_EMAIL: email.get(ATTR_SENDER_EMAIL),
+            }
+            for email in data.emails[:3]
+        ],
+    }
+
+
+@dataclass(frozen=True, kw_only=True)
+class EmailSensorDescription(SensorEntityDescription):
+    """Describes one sensor and where its value comes from."""
+
+    value_fn: Callable[[EmailData], StateType]
+    attributes_fn: Callable[[EmailData, str], dict[str, Any]]
+
+
+SENSORS: tuple[EmailSensorDescription, ...] = (
+    EmailSensorDescription(
+        key="unread_count",
+        translation_key="unread_count",
+        native_unit_of_measurement="messages",
+        state_class=SensorStateClass.MEASUREMENT,
+        suggested_display_precision=0,
+        value_fn=lambda data: data.unread_count,
+        attributes_fn=lambda data, label: {ATTR_LABEL: label},
+    ),
+    EmailSensorDescription(
+        key="total_count",
+        translation_key="total_count",
+        native_unit_of_measurement="messages",
+        state_class=SensorStateClass.MEASUREMENT,
+        suggested_display_precision=0,
+        value_fn=lambda data: data.total_count,
+        attributes_fn=lambda data, label: {ATTR_LABEL: label},
+    ),
+    EmailSensorDescription(
+        key="folders",
+        translation_key="folders",
+        native_unit_of_measurement="labels",
+        state_class=SensorStateClass.MEASUREMENT,
+        suggested_display_precision=0,
+        value_fn=lambda data: len(data.labels),
+        attributes_fn=lambda data, label: {"labels": sorted(data.labels.values())},
+    ),
+    EmailSensorDescription(
+        key="last_email",
+        translation_key="last_email",
+        value_fn=_last_subject,
+        attributes_fn=_last_attributes,
+    ),
+)
 
 
 async def async_setup_entry(
     hass: HomeAssistant,
-    entry: ConfigEntry,
-    async_add_entities: AddEntitiesCallback,
+    entry: EmailConfigEntry,
+    async_add_entities: AddConfigEntryEntitiesCallback,
 ) -> None:
-    """Set up Email IMAP sensors for a config entry."""
-    coordinator: EmailDataUpdateCoordinator = hass.data[DOMAIN][entry.entry_id]
-    async_add_entities(
-        [
-            UnreadCountSensor(coordinator, entry),
-            TotalCountSensor(coordinator, entry),
-            FoldersSensor(coordinator, entry),
-            LastEmailSensor(coordinator, entry),
-        ]
-    )
+    """Add one sensor per description."""
+    coordinator = entry.runtime_data
+    async_add_entities(EmailSensor(coordinator, description) for description in SENSORS)
 
 
-def _device_info(entry: ConfigEntry) -> DeviceInfo:
-    return DeviceInfo(
-        identifiers={(DOMAIN, entry.entry_id)},
-        name=f"Gmail – {entry.data[CONF_EMAIL].split('@')[0]}",
-        manufacturer="Google",
-        model="Gmail IMAP (OAuth2)",
-        entry_type=DeviceEntryType.SERVICE,
-    )
-
-
-class _BaseEmailSensor(CoordinatorEntity[EmailDataUpdateCoordinator], SensorEntity):
-    """Base class for Email IMAP sensors."""
+class EmailSensor(CoordinatorEntity[GmailCoordinator], SensorEntity):
+    """One value read off the account's coordinator."""
 
     _attr_has_entity_name = True
+    entity_description: EmailSensorDescription
 
     def __init__(
         self,
-        coordinator: EmailDataUpdateCoordinator,
-        entry: ConfigEntry,
-        unique_suffix: str,
+        coordinator: GmailCoordinator,
+        description: EmailSensorDescription,
     ) -> None:
+        """Tie the sensor to the account's device."""
         super().__init__(coordinator)
-        self._entry = entry
-        self._attr_unique_id = f"{entry.entry_id}_{unique_suffix}"
-        self._attr_device_info = _device_info(entry)
+        self.entity_description = description
+        entry = coordinator.config_entry
+        self._attr_unique_id = f"{entry.entry_id}_{description.key}"
+        self._attr_device_info = coordinator.device_info
 
     @property
-    def available(self) -> bool:
-        if self.coordinator.data is None:
-            _LOGGER.debug("%s unavailable: no data yet", self.entity_id)
-            return False
-        last_success = self.coordinator.last_success_time
-        if last_success is None:
-            _LOGGER.debug("%s unavailable: last_success_time not set", self.entity_id)
-            return False
-        elapsed = (datetime.now(timezone.utc) - last_success).total_seconds()
-        if elapsed > UNAVAILABLE_AFTER_SECONDS:
-            _LOGGER.warning(
-                "%s unavailable: no successful update for %.0fs (threshold %ds); "
-                "coordinator last_update_success=%s",
-                self.entity_id,
-                elapsed,
-                UNAVAILABLE_AFTER_SECONDS,
-                self.coordinator.last_update_success,
-            )
-            return False
-        return True
+    @override
+    def native_value(self) -> StateType:
+        """Return the value from the coordinator's data."""
+        return self.entity_description.value_fn(self.coordinator.data)
 
     @property
-    def _email_data(self) -> EmailData | None:
-        return self.coordinator.data
-
-
-class UnreadCountSensor(_BaseEmailSensor):
-    """Number of unread messages in the monitored folder."""
-
-    _attr_name = "Unread count"
-    _attr_icon = "mdi:email-outline"
-    _attr_state_class = SensorStateClass.MEASUREMENT
-    _attr_native_unit_of_measurement = "messages"
-    _attr_suggested_display_precision = 0
-
-    def __init__(
-        self, coordinator: EmailDataUpdateCoordinator, entry: ConfigEntry
-    ) -> None:
-        super().__init__(coordinator, entry, "unread_count")
-
-    @property
-    def native_value(self) -> int | None:
-        data = self._email_data
-        return data.unread_count if data else None
-
-    @property
-    def extra_state_attributes(self) -> dict:
-        return {ATTR_FOLDER: self._entry.data.get(CONF_FOLDER, "INBOX")}
-
-
-class TotalCountSensor(_BaseEmailSensor):
-    """Total number of messages in the monitored folder."""
-
-    _attr_name = "Total count"
-    _attr_icon = "mdi:email-multiple-outline"
-    _attr_state_class = SensorStateClass.MEASUREMENT
-    _attr_native_unit_of_measurement = "messages"
-    _attr_suggested_display_precision = 0
-
-    def __init__(
-        self, coordinator: EmailDataUpdateCoordinator, entry: ConfigEntry
-    ) -> None:
-        super().__init__(coordinator, entry, "total_count")
-
-    @property
-    def native_value(self) -> int | None:
-        data = self._email_data
-        return data.total_count if data else None
-
-    @property
-    def extra_state_attributes(self) -> dict:
-        return {ATTR_FOLDER: self._entry.data.get(CONF_FOLDER, "INBOX")}
-
-
-class FoldersSensor(_BaseEmailSensor):
-    """Number of mailbox folders on the account, with folder list as attribute."""
-
-    _attr_name = "Folders"
-    _attr_icon = "mdi:folder-multiple-outline"
-    _attr_state_class = SensorStateClass.MEASUREMENT
-    _attr_native_unit_of_measurement = "folders"
-    _attr_suggested_display_precision = 0
-
-    def __init__(
-        self, coordinator: EmailDataUpdateCoordinator, entry: ConfigEntry
-    ) -> None:
-        super().__init__(coordinator, entry, "folders")
-
-    @property
-    def native_value(self) -> int | None:
-        data = self._email_data
-        return len(data.folders) if data else None
-
-    @property
-    def extra_state_attributes(self) -> dict:
-        data = self._email_data
-        return {"folders": data.folders if data else []}
-
-
-class LastEmailSensor(_BaseEmailSensor):
-    """Subject line of the most-recently received email."""
-
-    _attr_name = "Last email"
-    _attr_icon = "mdi:email"
-
-    def __init__(
-        self, coordinator: EmailDataUpdateCoordinator, entry: ConfigEntry
-    ) -> None:
-        super().__init__(coordinator, entry, "last_email")
-
-    @property
-    def native_value(self) -> str | None:
-        data = self._email_data
-        if data and data.latest_email:
-            return data.latest_email.get(ATTR_SUBJECT) or "(no subject)"
-        return None
-
-    @property
-    def extra_state_attributes(self) -> dict:
-        data = self._email_data
-        if not data or not data.latest_email:
-            return {}
-        email = data.latest_email
-        recent = [
-            {
-                ATTR_SUBJECT: e.get(ATTR_SUBJECT),
-                ATTR_SENDER_NAME: e.get(ATTR_SENDER_NAME),
-                ATTR_SENDER_EMAIL: e.get(ATTR_SENDER_EMAIL),
-            }
-            for e in data.emails[:3]
-        ]
-        return {
-            ATTR_SENDER_NAME: email.get(ATTR_SENDER_NAME),
-            ATTR_SENDER_EMAIL: email.get(ATTR_SENDER_EMAIL),
-            ATTR_DATE: email.get(ATTR_DATE),
-            ATTR_UID: email.get(ATTR_UID),
-            ATTR_FOLDER: self._entry.data.get(CONF_FOLDER, "INBOX"),
-            "recent_emails": recent,
-        }
+    @override
+    def extra_state_attributes(self) -> Mapping[str, Any] | None:
+        """Return the attributes from the coordinator's data."""
+        return self.entity_description.attributes_fn(
+            self.coordinator.data, self.coordinator.label_name
+        )

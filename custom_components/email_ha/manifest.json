@@ -1,13 +1,16 @@
 {
   "domain": "email_ha",
   "name": "Email HA",
+  "after_dependencies": ["cloud"],
+  "categories": ["messaging_notifications.email_sms_calls"],
   "codeowners": ["@PineappleEmperor"],
   "config_flow": true,
-  "dependencies": ["application_credentials"],
+  "connectivity": ["cloud"],
+  "dependencies": ["application_credentials", "webhook"],
   "documentation": "https://github.com/PineappleEmperor/email-ha",
-  "integration_type": "hub",
+  "integration_type": "service",
   "iot_class": "cloud_push",
   "issue_tracker": "https://github.com/PineappleEmperor/email-ha/issues",
-  "requirements": ["aioimaplib>=1.0.1"],
+  "requirements": [],
   "version": "1.2.6"
 }
