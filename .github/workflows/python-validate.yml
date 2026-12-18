@@ -10,4 +10,4 @@ permissions:
 
 jobs:
   validate:
-    uses: PineappleEmperor/ha-integration-ci/.github/workflows/python-validate.yml@8e83b8f4f247d7ea45540ecc8e10a9eb32ed4e74 # v5.0.0
+    uses: PineappleEmperor/ha-integration-ci/.github/workflows/python-validate.yml@bcddae220da39aefd8928da048d935b791b24a86 # v5.0.1
