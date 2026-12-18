@@ -1,4 +1,8 @@
 {
-  "name": "Email-ha",
-  "render_readme": true
+  "name": "Email HA",
+  "content_in_root": false,
+  "filename": "email_ha.zip",
+  "homeassistant": "2026.11.1",
+  "render_readme": true,
+  "zip_release": true
 }

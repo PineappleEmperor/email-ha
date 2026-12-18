@@ -1,39 +1,35 @@
-"""Constants for the Email IMAP integration."""
-from __future__ import annotations
+"""Constants for the Email HA integration."""
 
 DOMAIN = "email_ha"
 
-PLATFORMS = ["sensor"]
-
-CONF_EMAIL = "email"
 CONF_FOLDER = "folder"
-CONF_SCAN_INTERVAL = "scan_interval"
 
 GMAIL_IMAP_HOST = "imap.gmail.com"
 GMAIL_IMAP_PORT = 993
 GMAIL_SCOPES = "https://mail.google.com/"
 
 DEFAULT_FOLDER = "INBOX"
-DEFAULT_SCAN_INTERVAL = 300
 POLL_FETCH_COUNT = 3
-UNAVAILABLE_AFTER_SECONDS = 900
+
+# A token with less than this left is refreshed before an IDLE session opens with it.
+TOKEN_MIN_VALIDITY = 600
 
 # IMAP IDLE
 IDLE_PUSH_WAIT_TIMEOUT = 10 * 60
 IDLE_RECONNECT_DELAYS = [5, 10, 20, 40, 80, 120]
 IDLE_FALLBACK_POLL_INTERVAL = 900
+FOLDER_REFRESH_INTERVAL = 86400
 
 # Sensor attribute keys
 ATTR_SUBJECT = "subject"
 ATTR_SENDER_NAME = "sender_name"
 ATTR_SENDER_EMAIL = "sender_email"
-ATTR_DATE = "date"
 ATTR_UID = "uid"
-ATTR_EMAILS = "emails"
 ATTR_FOLDER = "folder"
 
 # Service names
 SERVICE_QUERY_EMAILS = "query_emails"
+SERVICE_ATTR_CONFIG_ENTRY_ID = "config_entry_id"
 SERVICE_ATTR_FOLDER = "folder"
 SERVICE_ATTR_SEARCH_CRITERIA = "search_criteria"
 SERVICE_ATTR_MAX_RESULTS = "max_results"
